@@ -30,12 +30,13 @@ struct PackRow {
     author_id: Uuid,
     license: String,
     homepage: Option<String>,
+    downloads: i64,
     added: chrono::DateTime<chrono::Utc>,
     updated: chrono::DateTime<chrono::Utc>,
 }
 
 const OWNER_PACK_COLUMNS: &str = "name, version, org, status, tags, author, author_id, \
-     license, homepage, added, updated";
+     license, homepage, downloads, added, updated";
 
 fn pack_json(r: &PackRow) -> Value {
     json!({
@@ -47,6 +48,7 @@ fn pack_json(r: &PackRow) -> Value {
         "author": r.author,
         "license": r.license,
         "homepage": r.homepage,
+        "downloads": r.downloads,
         "added": r.added.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         "updated": r.updated.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     })

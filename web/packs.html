@@ -130,6 +130,7 @@
             ${p.status === 'disabled' ? `<span class="badge code">${MB.t('disabledBadge')}</span>` : ''}
           </h3>
           <div class="meta">${(p.tags || []).map(t => chipEl(t)).join('')}${chipEl(p.author)}${chipEl(p.license)}${p.org ? chipEl('org: ' + p.org) : ''}
+            ${chipEl('↓ ' + MB.fmtCount(p.downloads))}
             <a class="chip" href="/tarballs/${MB.esc(p.name)}-${MB.esc(p.version)}.tgz" download title="download tgz">↓ tgz</a>
           </div>
           <div class="meta">

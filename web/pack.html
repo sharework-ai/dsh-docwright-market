@@ -29,7 +29,8 @@
           <td class="font-mono">${MB.esc(v.version)}</td>
           <td>${MB.esc(v.publishedAt)}</td>
           <td><a href="${MB.esc(v.tarball)}" download>${MB.t('download')}</a> ·
-              <a href="#" data-zip-version="${MB.esc(v.version)}">${MB.t('downloadZip')}</a></td>
+              <a href="#" data-zip-version="${MB.esc(v.version)}">${MB.t('downloadZip')}</a> ·
+              <span class="muted" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(v.downloads)}</span></td>
         </tr>`).join('')
       document.getElementById('main').innerHTML = `
         <p><a class="chip" href="/">← ${MB.t('browse')}</a></p>
@@ -72,6 +73,7 @@
             <tr><td>${MB.t('languages')}</td><td class="font-mono">${MB.esc((pack.languages || []).join(', '))}</td></tr>
             <tr><td>${MB.t('requiresTopic')}</td><td>${pack.requiresTopic ? MB.t('yes') : MB.t('no')}</td></tr>
             <tr><td>${MB.t('artifactPrefix')}</td><td class="font-mono">${MB.esc(pack.artifactPrefix || '—')}</td></tr>
+            <tr><td title="${MB.esc(MB.t('downloads'))}">${MB.t('downloads')}</td><td class="font-mono">↓ ${MB.fmtCount(pack.downloads)}</td></tr>
             <tr><td>${MB.t('added')}</td><td>${MB.esc(MB.fmtDateTime(pack.added))}</td></tr>
             <tr><td>${MB.t('updated')}</td><td>${MB.esc(MB.fmtDateTime(pack.updated))}</td></tr>
           </table>
@@ -92,7 +94,10 @@
       if (pack.assets && (pack.assets.icon || (pack.assets.images || []).length)) {
         MB.api(`/api/packs/${encodeURIComponent(pack.name)}`)
           .then(async ({ pack: full }) => {
-            const res = await fetch(full.tarball)
+            // ?preview=1: the gallery fetches the same public tarball the
+            // download button serves, but the server skips the download
+            // counter — page views must not inflate the stats.
+            const res = await fetch(full.tarball + '?preview=1')
             if (!res.ok) return
             const entries = await MB.tarEntries(await res.body.pipeThrough(new DecompressionStream('gzip')))
             const wanted = [pack.assets.icon, ...(pack.assets.images || [])].filter(Boolean)

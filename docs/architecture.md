@@ -71,13 +71,15 @@ checkout(而非在镜像内构建 harness):模块解析与宿主 `pack:check` �
 packs(name PK, version, description jsonb, category, author, author_id,
       license, homepage, consumes/languages jsonb, requires_topic,
       artifact_prefix, has_function_rules, content_hash,
-      tarball_path, tarball_sha256, org, status active|disabled,
-      added, updated)                      -- "最新版"投影,读面由此渲染
+      tarball_path, tarball_sha256, downloads, org,
+      status active|disabled, added, updated)
+      -- "最新版"投影,读面由此渲染;downloads 是全版本总下载量
 
 pack_versions(name+version PK, name→packs on delete cascade, description,
       content_hash, tarball_path, tarball_sha256, has_function_rules,
       consumes/languages/requires_topic/artifact_prefix, submission_id,
-      published_at)                        -- 每次通过发布追加一行,全历史可下载
+      downloads, published_at)
+      -- 每次通过发布追加一行,全历史可下载;downloads 按版本计数
 
 submissions(id PK, pack_name, version, uploader→auth.users,
             status pending|approved|rejected, report jsonb, archive_path,
@@ -107,9 +109,10 @@ approve 时从投稿者当前 profile 盖章进 packs。
 | `POST /api/my/packs/{name}/disable`、`…/enable` | 下架 / 恢复(下架期间下载 410) |
 | `DELETE /api/my/packs/{name}` | 硬删(目录 + 版本历史 + Storage 对象;submissions 保留) |
 | `GET /api/my/submissions` | 自己的投稿历史;`DELETE /api/my/submissions/{id}` 撤回待审投稿 |
-| `GET /api/packs`、`/api/packs/{name}` | 目录列表 / 详情(含体检单与版本历史);下架 pack 对外不可见 |
-| `GET /api/index` | format:2 机器目录(org + versions[];顶层字段仍指最新版,format:1 读者兼容) |
-| `GET /tarballs/{name}-{version}.tgz` | 下载(按 pack_versions.tarball_path 精确匹配;server 代理;下架 410) |
+| `GET /api/packs`、`/api/packs/{name}` | 目录列表 / 详情(含体检单与版本历史);下架 pack 对外不可见;pack 卡片带 `downloads` 总量,版本行带各自的计数 |
+| `GET /api/index` | format:2 机器目录(org + versions[] + downloads;顶层字段仍指最新版,format:1 读者兼容) |
+| `GET /api/suites`、`/api/suites/{name}` | 套件读面;套件卡片 `downloads` = 成员 pack 下载量之和 |
+| `GET /tarballs/{name}-{version}.tgz` | 下载(按 pack_versions.tarball_path 精确匹配;server 代理;下架 410)。**每次成功响应计一次下载**(`packs` 总量 + `pack_versions` 版本行,迁移 0010;`?preview=1` 为页面取图拉取,不计数) |
 | `GET /api/admin/queue`、`POST /api/admin/review/{id}` | 审核队列 / 通过·拒绝 |
 | `GET /config.json` | 浏览器引导:Supabase 公网地址 + publishable key |
 

@@ -415,7 +415,7 @@ async fn review_transition_stamps_reviewer_and_time(pool: PgPool) {
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 
 fn test_state(pool: PgPool) -> Arc<crate::state::AppState> {
     test_state_with(&pool, "http://supabase.invalid")
@@ -558,6 +558,94 @@ async fn index_is_format_two_with_org_and_version_history(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../supabase/migrations")]
+async fn downloads_count_once_per_served_tarball_and_project_everywhere(pool: PgPool) {
+    init_log();
+    let state = test_state(pool);
+    seed_full_pack(&state.db, "dl-count-pack").await;
+
+    // Two served downloads bump BOTH counters: the pack total and the
+    // per-version history row. Unknown pairs update nothing (no error).
+    super::packs::record_download(&state.db, "dl-count-pack", "0.1.0").await;
+    super::packs::record_download(&state.db, "dl-count-pack", "0.1.0").await;
+    super::packs::record_download(&state.db, "dl-count-pack", "9.9.9").await;
+    let (pack_total, version_total): (i64, i64) = sqlx::query_as(
+        "select p.downloads, v.downloads from packs p \
+         join pack_versions v on v.name = p.name and v.version = p.version \
+         where p.name = 'dl-count-pack'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(pack_total, 2, "pack total counts served downloads only");
+    assert_eq!(version_total, 2, "version history counts served downloads only");
+
+    // List, detail and the machine index all project the counter.
+    let list = super::packs::list(
+        State(state.clone()),
+        axum::extract::Query(super::packs::ListQuery { q: None }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(list["packs"][0]["downloads"], 2);
+
+    let detail = super::packs::detail(State(state.clone()), Path("dl-count-pack".into()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(detail["pack"]["downloads"], 2);
+    assert_eq!(detail["versions"][0]["downloads"], 2);
+
+    let index = super::packs::index(State(state.clone())).await.unwrap().0;
+    assert_eq!(index["packs"][0]["downloads"], 2);
+    assert_eq!(index["packs"][0]["versions"][0]["downloads"], 2);
+}
+
+#[sqlx::test(migrations = "../supabase/migrations")]
+async fn suite_cards_sum_member_downloads(pool: PgPool) {
+    init_log();
+    let author = Uuid::new_v4();
+    seed_user(&pool, author).await;
+    // The counter's version row gates the pack total, so seed the version
+    // history rows too (seed_pack only lands the catalog projection).
+    for (name, hash) in [("member-a", "sha256:a"), ("member-b", "sha256:b")] {
+        seed_pack(&pool, name, "0.1.0", author, hash).await;
+        sqlx::query(
+            "insert into pack_versions (name, version, description, content_hash, \
+             tarball_path, tarball_sha256) values ($1, '0.1.0', '{}'::jsonb, $2, 'tarballs/x.tgz', 'sha256:x')",
+        )
+        .bind(name)
+        .bind(hash)
+        .execute(&pool)
+        .await
+        .expect("seed version row");
+    }
+    seed_suite(&pool, "dl-suite", &["member-a", "member-b", "ghost-member"], true, author).await;
+    super::packs::record_download(&pool, "member-a", "0.1.0").await;
+    super::packs::record_download(&pool, "member-a", "0.1.0").await;
+    super::packs::record_download(&pool, "member-b", "0.1.0").await;
+
+    // The suite card carries the sum over its members; members missing from
+    // the catalog contribute 0. Member cards carry their own counter.
+    let suites = enabled_suites(&pool).await.unwrap();
+    assert_eq!(suites.len(), 1);
+    assert_eq!(suites[0]["downloads"], 3, "suite downloads sum the members");
+
+    let state = test_state(pool);
+    let detail = super::suites::suite_detail(State(state), Path("dl-suite".into()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(detail["suite"]["downloads"], 3);
+    let members = detail["members"].as_array().unwrap();
+    assert_eq!(members[0]["name"], "member-a");
+    assert_eq!(members[0]["downloads"], 2);
+    assert_eq!(members[1]["downloads"], 1);
+    assert_eq!(members[2]["name"], "ghost-member");
+    assert!(members[2]["downloads"].is_null(), "missing members carry no counter");
+}
+
+#[sqlx::test(migrations = "../supabase/migrations")]
 async fn tarball_route_maps_disabled_to_410_and_unknown_to_404(pool: PgPool) {
     init_log();
     let state = test_state(pool);
@@ -572,6 +660,7 @@ async fn tarball_route_maps_disabled_to_410_and_unknown_to_404(pool: PgPool) {
     let gone = super::packs::tarball(
         State(state.clone()),
         Path("dl-pack-0.1.0.tgz".into()),
+        Query(super::packs::TarballQuery { preview: None }),
     )
     .await
     .expect_err("disabled pack must not serve bytes");
@@ -580,6 +669,7 @@ async fn tarball_route_maps_disabled_to_410_and_unknown_to_404(pool: PgPool) {
     let miss = super::packs::tarball(
         State(state),
         Path("ghost-9.9.9.tgz".into()),
+        Query(super::packs::TarballQuery { preview: None }),
     )
     .await
     .expect_err("unknown tarball must 404");
@@ -725,6 +815,7 @@ async fn tarball_route_rejects_malformed_names(pool: PgPool) {
     let error = super::packs::tarball(
         State(state),
         Path("../evil.tgz".into()),
+        Query(super::packs::TarballQuery { preview: None }),
     )
     .await
     .expect_err("traversal names must be rejected before the DB lookup");

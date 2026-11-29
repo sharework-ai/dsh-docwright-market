@@ -57,6 +57,7 @@
             ${(s.tags || []).map(t => `<span class="chip">${MB.esc(MB.t('cat_' + t))}</span>`).join('')}
             ${(s.members || []).slice(0, 5).map(m => `<span class="chip">${MB.esc(m)}</span>`).join('')}
             ${(s.members || []).length > 5 ? `<span class="chip">+${s.members.length - 5}</span>` : ''}
+            <span class="chip" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(s.downloads)}</span>
             <a class="chip" href="#" data-zip-suite="${MB.esc(s.name)}" title="${MB.esc(MB.t('downloadZip'))}">↓ zip</a>
           </div>
         </div>`).concat(packs.map(p => `
@@ -69,6 +70,7 @@
             <span class="chip">${MB.esc(p.author)}</span>
             ${p.org ? `<span class="chip">org: ${MB.esc(p.org)}</span>` : ''}
             <span class="chip">${MB.esc(p.license)}</span>
+            <span class="chip" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(p.downloads)}</span>
             <a class="chip" href="/tarballs/${MB.esc(p.name)}-${MB.esc(p.version)}.tgz" download title="download tgz">↓ tgz</a>
             ${p.hasFunctionRules ? '<span class="badge code">functions.js</span>' : ''}
             <a class="chip" href="#" data-zip-pack="${MB.esc(p.name)}" title="${MB.esc(MB.t('downloadZip'))}">↓ zip</a>

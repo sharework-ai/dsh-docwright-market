@@ -304,7 +304,7 @@ async fn approve_publishes_from_the_mocked_chain(pool: PgPool) {
 
     // The published tarball is proxied from Storage's public object.
     let download = tower::ServiceExt::oneshot(
-        app,
+        app.clone(),
         Request::builder()
             .uri("/tarballs/mocked-pack-1.0.0.tgz")
             .body(Body::empty())
@@ -315,6 +315,30 @@ async fn approve_publishes_from_the_mocked_chain(pool: PgPool) {
     assert_eq!(download.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(download.into_body(), 1 << 20).await.unwrap();
     assert_eq!(&bytes[..], b"published tarball bytes");
+
+    // A served download counts once (pack total + version history); the
+    // preview flag (the detail page's asset gallery) fetches the same bytes
+    // WITHOUT counting, so page views never inflate the stats.
+    let preview = tower::ServiceExt::oneshot(
+        app,
+        Request::builder()
+            .uri("/tarballs/mocked-pack-1.0.0.tgz?preview=1")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    let (pack_total, version_total): (i64, i64) = sqlx::query_as(
+        "select p.downloads, v.downloads from packs p \
+         join pack_versions v on v.name = p.name and v.version = p.version \
+         where p.name = 'mocked-pack'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pack_total, 1, "one served download, the preview fetch never counts");
+    assert_eq!(version_total, 1);
 }
 
 #[sqlx::test(migrations = "../supabase/migrations")]

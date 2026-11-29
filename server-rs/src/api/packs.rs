@@ -40,6 +40,9 @@ pub struct PackRow {
     pub content_hash: String,
     pub tarball_path: String,
     pub tarball_sha256: String,
+    /// Best-effort download counter (migration 0010): bumped by the tarball
+    /// route on every served download, summed over all versions.
+    pub downloads: i64,
     pub org: Option<String>,
     pub status: String,
     pub added: DateTime<Utc>,
@@ -48,7 +51,7 @@ pub struct PackRow {
 
 const PACK_COLUMNS: &str = "name, version, compatible_from, description, title, tags, suite, assets, author, author_id, license, \
      homepage, consumes, languages, requires_topic, artifact_prefix, has_function_rules, \
-     content_hash, tarball_path, tarball_sha256, org, status, added, updated";
+     content_hash, tarball_path, tarball_sha256, downloads, org, status, added, updated";
 
 /// GET /api/packs — the browser list page; `?q=word word` turns it into the
 /// keyword search the doc_market_search tool drives (traditional matching —
@@ -205,10 +208,7 @@ pub async fn index(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Ap
             "version": r.version,
             "description": r.description,
             "title": r.title,
-            "title": r.title,
-        "tags": r.tags,
-        "suite": r.suite,
-        "assets": r.assets,
+            "tags": r.tags,
             "suite": r.suite,
             "assets": r.assets,
             "author": r.author,
@@ -223,6 +223,7 @@ pub async fn index(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Ap
             "contentHash": r.content_hash,
             "tarball": format!("/tarballs/{}-{}.tgz", r.name, r.version),
             "tarballSha256": r.tarball_sha256,
+            "downloads": r.downloads,
             "page": format!("/p/{}", r.name),
             "added": r.added.date().to_string(),
             "updated": r.updated.date().to_string(),
@@ -245,9 +246,21 @@ pub async fn index(State(state): State<Arc<AppState>>) -> Result<Json<Value>, Ap
 /// Lookup matches `pack_versions.tarball_path` exactly — never parse the
 /// filename, pack names and semver prereleases both contain dashes. Disabled
 /// packs answer 410; deleted packs (and stray guesses) 404.
+///
+/// Every successfully served download counts (migration 0010) — this is the
+/// single counting point, covering install.mjs, the plugin's install/update
+/// lanes and the browser's download buttons alike. `?preview=1` opts out:
+/// the pack detail page fetches the same tarball to extract presentational
+/// assets, and page views must not inflate the stats.
+#[derive(serde::Deserialize)]
+pub struct TarballQuery {
+    pub preview: Option<String>,
+}
+
 pub async fn tarball(
     State(state): State<Arc<AppState>>,
     Path(file): Path<String>,
+    Query(query): Query<TarballQuery>,
 ) -> Result<Response, AppError> {
     if !file.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
         || file.contains("..")
@@ -258,19 +271,22 @@ pub async fn tarball(
     // the prefix from the SAME env-backed bucket name the publish path wrote,
     // so a deployment with renamed buckets (dev) matches its own rows.
     let object_path = format!("{}/{}", storage::bucket_tarballs(), file);
-    let hit: Option<(String,)> = sqlx::query_as(
-        "select p.status from pack_versions v join packs p on p.name = v.name \
+    let hit: Option<(String, String, String)> = sqlx::query_as(
+        "select p.status, v.name, v.version from pack_versions v join packs p on p.name = v.name \
          where v.tarball_path = $1",
     )
     .bind(&object_path)
     .fetch_optional(&state.db)
     .await?;
     match hit {
-        Some((status,)) if status == "disabled" => {
+        Some((status, _, _)) if status == "disabled" => {
             Err(AppError::gone("this pack has been disabled by its owner"))
         }
-        Some(_) => {
+        Some((_, name, version)) => {
             let bytes = storage::download_public(&state, storage::bucket_tarballs(), &file).await?;
+            if query.preview.as_deref() != Some("1") {
+                record_download(&state.db, &name, &version).await;
+            }
             Ok((
                 [(axum::http::header::CONTENT_TYPE, "application/gzip")],
                 axum::body::Body::from(bytes),
@@ -279,6 +295,47 @@ pub async fn tarball(
         }
         None => Err(AppError::not_found("no such pack tarball")),
     }
+}
+
+/// Bump both download counters for one served tarball. Best-effort on
+/// purpose: a counter failure must never fail the download itself — the
+/// bytes are already validated, stats are a nice-to-have. The version row
+/// gates the pack total: a pair that matches no history row (route lookups
+/// always match, this guards stray callers) counts nothing at all.
+pub(crate) async fn record_download(db: &sqlx::PgPool, name: &str, version: &str) {
+    let outcome = async {
+        let mut tx = db.begin().await?;
+        let matched = sqlx::query(
+            "update pack_versions set downloads = downloads + 1 where name = $1 and version = $2",
+        )
+        .bind(name)
+        .bind(version)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if matched == 0 {
+            tx.rollback().await?;
+            return Ok(());
+        }
+        sqlx::query("update packs set downloads = downloads + 1 where name = $1")
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+    .await;
+    if let Err(e) = outcome {
+        tracing::warn!("download counter for {name}@{version} failed (download still served): {e}");
+    }
+}
+
+/// Per-pack download totals (packs.downloads), keyed by pack name — the
+/// suite read surface sums member entries into each suite card. One full
+/// scan on purpose: the catalog is small (same reasoning as membership_map).
+pub(crate) async fn downloads_map(db: &sqlx::PgPool) -> Result<BTreeMap<String, i64>, AppError> {
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("select name, downloads from packs").fetch_all(db).await?;
+    Ok(rows.into_iter().collect())
 }
 
 async fn fetch_pack(state: &AppState, name: &str) -> Result<PackRow, AppError> {
@@ -302,11 +359,12 @@ async fn versions_json(state: &AppState, name: &str) -> Result<Vec<Value>, AppEr
         tarball_path: String,
         tarball_sha256: String,
         has_function_rules: bool,
+        downloads: i64,
         published_at: DateTime<Utc>,
     }
     let rows: Vec<VersionRow> = sqlx::query_as(
         "select version, content_hash, tarball_path, tarball_sha256, has_function_rules, \
-         published_at from pack_versions where name = $1 order by published_at desc",
+         downloads, published_at from pack_versions where name = $1 order by published_at desc",
     )
     .bind(name)
     .fetch_all(&state.db)
@@ -320,6 +378,7 @@ async fn versions_json(state: &AppState, name: &str) -> Result<Vec<Value>, AppEr
                 "tarballSha256": v.tarball_sha256,
                 "contentHash": v.content_hash,
                 "hasFunctionRules": v.has_function_rules,
+                "downloads": v.downloads,
                 "publishedAt": v.published_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             })
         })
@@ -346,6 +405,7 @@ fn pack_json(r: &PackRow) -> Value {
         "artifactPrefix": r.artifact_prefix,
         "hasFunctionRules": r.has_function_rules,
         "tarball": format!("/tarballs/{}-{}.tgz", r.name, r.version),
+        "downloads": r.downloads,
         "added": r.added.date().to_string(),
         "updated": r.updated.date().to_string(),
     })

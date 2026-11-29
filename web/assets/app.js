@@ -21,6 +21,7 @@ window.MB = (() => {
       noPacks: 'No packs yet — be the first to submit one!',
       install: 'Install',
       download: 'Download tarball',
+      downloads: 'Downloads',
       healthSheet: 'Verification health sheet',
       functionsWarn:
         'This pack contains executable function rules (rules/functions.js). They run on every user machine when docwright loads the pack — review the code before installing.',
@@ -262,6 +263,7 @@ window.MB = (() => {
       noPacks: '还没有 pack——来做第一个投稿人!',
       install: '安装',
       download: '下载 tarball',
+      downloads: '下载次数',
       healthSheet: '校验体检单',
       functionsWarn:
         '该 pack 含可执行函数规则(rules/functions.js),会在每个用户的 docwright 装载 pack 时执行——安装前请审查代码。',
@@ -547,6 +549,11 @@ window.MB = (() => {
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return iso
     return new Intl.DateTimeFormat(locale, options).format(date)
+  }
+  // Download counters render locale-grouped ("1,234"); absent counts (old
+  // market payload) fall back to 0 — read defensively at the boundary.
+  function fmtCount(n) {
+    return (Number(n) || 0).toLocaleString()
   }
   function t(key) {
     return I18N[lang()][key] ?? I18N.en[key] ?? key
@@ -1159,5 +1166,5 @@ window.MB = (() => {
     location.href = '/account.html#confirm=' + encodeURIComponent(email)
   }
 
-  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
+  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
 })()
