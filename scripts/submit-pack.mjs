@@ -20,9 +20,11 @@
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 
-const usage = `usage: node scripts/submit-pack.mjs <archive.tgz> [--author NAME] [--category CAT]
-                             [--license SPDX] [--homepage URL] [--approve]
-       env: MARKET_URL, MARKET_EMAIL, MARKET_PASSWORD`
+const usage = `usage: node scripts/submit-pack.mjs <archive.tgz> [--author NAME] [--tags a,b]
+                             [--category CAT] [--license SPDX] [--homepage URL] [--approve]
+       env: MARKET_URL, MARKET_EMAIL, MARKET_PASSWORD
+       --tags: v2 whitelist labels, comma-separated (the v2 server requires them;
+               falls back to --category for a v1 server)`
 
 const argv = process.argv.slice(2)
 const file = argv.find(a => !a.startsWith('--'))
@@ -32,6 +34,7 @@ const flag = name => {
 }
 const author = flag('--author')
 const category = flag('--category') ?? 'other'
+const tags = flag('--tags')
 const license = flag('--license') ?? 'MIT'
 const homepage = flag('--homepage')
 const approve = argv.includes('--approve')
@@ -76,6 +79,7 @@ const form = new FormData()
 form.append('archive', new Blob([archive], { type: 'application/gzip' }), file.split('/').pop())
 form.append('author', author ?? EMAIL.split('@')[0])
 form.append('category', category)
+if (tags !== undefined) form.append('tags', tags)
 form.append('license', license)
 if (homepage !== undefined) form.append('homepage', homepage)
 
