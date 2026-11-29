@@ -77,7 +77,10 @@ pub async fn list(
         .collect();
     let rows: Vec<PackRow> = if terms.is_empty() {
         sqlx::query_as::<_, PackRow>(
-            &format!("select {PACK_COLUMNS} from packs where status = 'active' order by name"),
+            // Popularity-first: hot packs lead the catalog, ties break by
+            // name (stable + deterministic). The machine index keeps its
+            // name order — installs don't care, deterministic reads do.
+            &format!("select {PACK_COLUMNS} from packs where status = 'active' order by downloads desc, name"),
         )
         .fetch_all(&state.db)
         .await?
@@ -95,7 +98,7 @@ pub async fn list(
             ));
         }
         let sql = format!(
-            "select {PACK_COLUMNS} from packs where status = 'active' and {} order by name limit 50",
+            "select {PACK_COLUMNS} from packs where status = 'active' and {} order by downloads desc, name limit 50",
             where_parts.join(" and ")
         );
         let mut query = sqlx::query_as::<_, PackRow>(&sql);

@@ -102,6 +102,20 @@ pub(crate) async fn seed_suite(pool: &PgPool, name: &str, members: &[&str], enab
     .expect("seed suite");
 }
 
+/// A pack_versions row matching seed_pack's catalog row — the download
+/// counter gates on the version history, so counting tests seed this too.
+pub(crate) async fn seed_version_row(pool: &PgPool, name: &str, hash: &str) {
+    sqlx::query(
+        "insert into pack_versions (name, version, description, content_hash, \
+         tarball_path, tarball_sha256) values ($1, '0.1.0', '{}'::jsonb, $2, 'tarballs/x.tgz', 'sha256:x')",
+    )
+    .bind(name)
+    .bind(hash)
+    .execute(pool)
+    .await
+    .expect("seed version row");
+}
+
 fn suite_meta(name: &str, version: &str, members: &[&str]) -> SuiteMeta {
     SuiteMeta::parse(&json!({
         "name": name,
@@ -610,15 +624,7 @@ async fn suite_cards_sum_member_downloads(pool: PgPool) {
     // history rows too (seed_pack only lands the catalog projection).
     for (name, hash) in [("member-a", "sha256:a"), ("member-b", "sha256:b")] {
         seed_pack(&pool, name, "0.1.0", author, hash).await;
-        sqlx::query(
-            "insert into pack_versions (name, version, description, content_hash, \
-             tarball_path, tarball_sha256) values ($1, '0.1.0', '{}'::jsonb, $2, 'tarballs/x.tgz', 'sha256:x')",
-        )
-        .bind(name)
-        .bind(hash)
-        .execute(&pool)
-        .await
-        .expect("seed version row");
+        seed_version_row(&pool, name, hash).await;
     }
     seed_suite(&pool, "dl-suite", &["member-a", "member-b", "ghost-member"], true, author).await;
     super::packs::record_download(&pool, "member-a", "0.1.0").await;
@@ -643,6 +649,51 @@ async fn suite_cards_sum_member_downloads(pool: PgPool) {
     assert_eq!(members[1]["downloads"], 1);
     assert_eq!(members[2]["name"], "ghost-member");
     assert!(members[2]["downloads"].is_null(), "missing members carry no counter");
+}
+
+#[sqlx::test(migrations = "../supabase/migrations")]
+async fn catalog_lists_hot_items_first(pool: PgPool) {
+    init_log();
+    let state = test_state(pool);
+    for name in ["hot-b", "hot-a", "cold-c"] {
+        seed_full_pack(&state.db, name).await;
+    }
+    super::packs::record_download(&state.db, "hot-b", "0.1.0").await;
+    super::packs::record_download(&state.db, "hot-a", "0.1.0").await;
+    super::packs::record_download(&state.db, "hot-a", "0.1.0").await;
+
+    // Packs: downloads desc, name asc on ties (hot-a and hot-b both sit at 2).
+    let list = super::packs::list(
+        State(state.clone()),
+        axum::extract::Query(super::packs::ListQuery { q: None }),
+    )
+    .await
+    .unwrap()
+    .0;
+    let names: Vec<&str> = list["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["hot-a", "hot-b", "cold-c"]);
+
+    // Suites follow the same rule on their summed member counters.
+    let author = Uuid::new_v4();
+    seed_user(&state.db, author).await;
+    seed_pack(&state.db, "m-one", "0.1.0", author, "h1").await;
+    seed_pack(&state.db, "m-two", "0.1.0", author, "h2").await;
+    seed_version_row(&state.db, "m-one", "h1").await;
+    seed_version_row(&state.db, "m-two", "h2").await;
+    seed_suite(&state.db, "big-suite", &["m-two"], true, author).await;
+    seed_suite(&state.db, "small-suite", &["m-one"], true, author).await;
+    super::packs::record_download(&state.db, "m-one", "0.1.0").await;
+    super::packs::record_download(&state.db, "m-two", "0.1.0").await;
+    super::packs::record_download(&state.db, "m-two", "0.1.0").await;
+
+    let suites = enabled_suites(&state.db).await.unwrap();
+    let suite_names: Vec<&str> = suites.iter().filter_map(|s| s["name"].as_str()).collect();
+    assert_eq!(suite_names, vec!["big-suite", "small-suite"], "suites rank by member downloads");
 }
 
 #[sqlx::test(migrations = "../supabase/migrations")]

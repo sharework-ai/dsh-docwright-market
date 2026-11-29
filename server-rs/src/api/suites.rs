@@ -539,6 +539,8 @@ pub async fn suite_detail(
 
 /// Every enabled suite as list records — shared by /api/suites and the
 /// /api/index `suites` array (same field structure per the design).
+/// Popularity-first, same rule as the pack listing: downloads desc, name
+/// asc on ties.
 pub(crate) async fn enabled_suites(db: &sqlx::PgPool) -> Result<Vec<Value>, AppError> {
     let rows: Vec<SuiteRow> = sqlx::query_as::<_, SuiteRow>(&format!(
         "select {SUITE_COLUMNS} from suites where enabled order by name"
@@ -546,10 +548,17 @@ pub(crate) async fn enabled_suites(db: &sqlx::PgPool) -> Result<Vec<Value>, AppE
     .fetch_all(db)
     .await?;
     let totals = crate::api::packs::downloads_map(db).await?;
-    Ok(rows
+    let mut cards: Vec<Value> = rows
         .iter()
         .map(|r| suite_with_downloads(suite_json(r), &totals))
-        .collect())
+        .collect();
+    cards.sort_by(|a, b| {
+        let by_downloads = b["downloads"].as_i64().unwrap_or(0).cmp(&a["downloads"].as_i64().unwrap_or(0));
+        by_downloads.then_with(|| {
+            a["name"].as_str().unwrap_or_default().cmp(b["name"].as_str().unwrap_or_default())
+        })
+    });
+    Ok(cards)
 }
 
 /// Suite membership map for pack cards: pack name → names of the enabled

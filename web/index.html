@@ -47,7 +47,11 @@
         return hay.includes(q)
       })
       const grid = document.getElementById('packs')
-      grid.innerHTML = suites.map(s => `
+      // Popularity-first, one merged grid: suites and packs rank TOGETHER by
+      // download count (ties break by name) — a hot pack no longer hides
+      // below every suite, and the server-side order (same rule) is kept
+      // stable for the client re-sort during search/category filtering.
+      const suiteCard = s => `
         <div class="card suite relative cursor-pointer" data-href="/suite.html?name=${encodeURIComponent(s.name)}">
           <h3><a href="/suite.html?name=${encodeURIComponent(s.name)}">${MB.esc(s.org || s.author ? (s.org || s.author) + '/' : '')}${MB.esc(s.name)}</a>
             <span class="font-mono text-[13px] font-semibold text-primary dark:text-accent-strong">@${MB.esc(s.version)}</span>
@@ -60,7 +64,8 @@
             <span class="chip" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(s.downloads)}</span>
             <a class="chip" href="#" data-zip-suite="${MB.esc(s.name)}" title="${MB.esc(MB.t('downloadZip'))}">↓ zip</a>
           </div>
-        </div>`).concat(packs.map(p => `
+        </div>`
+      const packCard = p => `
         <div class="card relative cursor-pointer" data-href="/pack.html?name=${encodeURIComponent(p.name)}">
           <h3><a href="/pack.html?name=${encodeURIComponent(p.name)}">${MB.esc(p.org ? p.org + '/' : '')}${MB.esc(p.name)}</a>
             <span class="font-mono text-[13px] font-semibold text-primary dark:text-accent-strong">@${MB.esc(p.version)}</span></h3>
@@ -75,7 +80,14 @@
             ${p.hasFunctionRules ? '<span class="badge code">functions.js</span>' : ''}
             <a class="chip" href="#" data-zip-pack="${MB.esc(p.name)}" title="${MB.esc(MB.t('downloadZip'))}">↓ zip</a>
           </div>
-        </div>`)).join('')
+        </div>`
+      grid.innerHTML = [
+        ...suites.map(s => ({ kind: 'suite', item: s })),
+        ...packs.map(p => ({ kind: 'pack', item: p })),
+      ]
+        .sort((a, b) => ((b.item.downloads || 0) - (a.item.downloads || 0)) || a.item.name.localeCompare(b.item.name))
+        .map(({ kind, item }) => kind === 'suite' ? suiteCard(item) : packCard(item))
+        .join('')
       document.getElementById('empty').classList.toggle('hidden', packs.length + suites.length > 0)
       // Whole-card navigation (item: click anywhere on the body) plus the
       // corner one-click install inside a real DSH frame.

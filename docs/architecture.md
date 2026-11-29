@@ -109,9 +109,9 @@ approve 时从投稿者当前 profile 盖章进 packs。
 | `POST /api/my/packs/{name}/disable`、`…/enable` | 下架 / 恢复(下架期间下载 410) |
 | `DELETE /api/my/packs/{name}` | 硬删(目录 + 版本历史 + Storage 对象;submissions 保留) |
 | `GET /api/my/submissions` | 自己的投稿历史;`DELETE /api/my/submissions/{id}` 撤回待审投稿 |
-| `GET /api/packs`、`/api/packs/{name}` | 目录列表 / 详情(含体检单与版本历史);下架 pack 对外不可见;pack 卡片带 `downloads` 总量,版本行带各自的计数 |
+| `GET /api/packs`、`/api/packs/{name}` | 目录列表 / 详情(含体检单与版本历史);下架 pack 对外不可见;pack 卡片带 `downloads` 总量,版本行带各自的计数;列表与搜索按 `downloads` 降序、同量按名字典序(热门优先) |
 | `GET /api/index` | format:2 机器目录(org + versions[] + downloads;顶层字段仍指最新版,format:1 读者兼容) |
-| `GET /api/suites`、`/api/suites/{name}` | 套件读面;套件卡片 `downloads` = 成员 pack 下载量之和 |
+| `GET /api/suites`、`/api/suites/{name}` | 套件读面;套件卡片 `downloads` = 成员 pack 下载量之和;列表按该值降序(热门优先) |
 | `GET /tarballs/{name}-{version}.tgz` | 下载(按 pack_versions.tarball_path 精确匹配;server 代理;下架 410)。**每次成功响应计一次下载**(`packs` 总量 + `pack_versions` 版本行,迁移 0010;`?preview=1` 为页面取图拉取,不计数) |
 | `GET /api/admin/queue`、`POST /api/admin/review/{id}` | 审核队列 / 通过·拒绝 |
 | `GET /config.json` | 浏览器引导:Supabase 公网地址 + publishable key |
