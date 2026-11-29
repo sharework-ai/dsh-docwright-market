@@ -21,6 +21,7 @@ window.MB = (() => {
       noPacks: 'No packs yet — be the first to submit one!',
       install: 'Install',
       download: 'Download tarball',
+      downloads: 'Downloads',
       healthSheet: 'Verification health sheet',
       functionsWarn:
         'This pack contains executable function rules (rules/functions.js). They run on every user machine when docwright loads the pack — review the code before installing.',
@@ -67,6 +68,8 @@ window.MB = (() => {
       emptyQueue: 'Queue is empty.',
       version: 'Version',
       consumes: 'Consumes',
+      compatibleFrom: 'Compat floor',
+      compatibleFromHint: 'Lowest consumer version this pack stays backward-compatible with (declared by the author; the installer warns before an update that sits below it).',
       languages: 'Languages',
       requiresTopic: 'Requires topic',
       artifactPrefix: 'Artifact prefix',
@@ -85,6 +88,27 @@ window.MB = (() => {
       newPassword: 'New password (min 6)',
       changePassword: 'Change password',
       passwordChanged: 'Password changed. Please sign in again with the new password.',
+      emailTitle: 'Change email',
+      emailHint: 'Your account is keyed by an internal id — changing the email keeps every pack, org and submission. We send a confirmation code to the NEW address; enter it to finish the change.',
+      currentEmail: 'Current email',
+      newEmail: 'New email',
+      changeEmail: 'Change email',
+      emailFillRequired: 'Current password + a new email are required.',
+      emailInvalid: 'That does not look like a valid email address.',
+      emailChangedSent: 'Code sent to the new address — enter it below to finish.',
+      emailChangeVerified: 'Email changed. Next time sign in with the new email.',
+      confirmPassword: 'Confirm password',
+      passwordMismatch: 'The two passwords do not match.',
+      passwordWeak: 'Password needs at least 6 characters with both letters and digits.',
+      otpLabel: '6-digit code from your email',
+      otpSentSignup: 'A confirmation code was sent to {email}. Enter it to finish signing up.',
+      otpFillRequired: 'Enter the 6-digit code from your email.',
+      otpVerify: 'Verify code',
+      otpResend: 'Resend code',
+      otpResent: 'A new code is on its way.',
+      otpVerified: 'Verified — you are signed in.',
+      signupNeedsConfirm: 'Sign-up sends a confirmation code to your mailbox — enter it below to finish.',
+      signupConfirmThere: 'A confirmation code was sent to your mailbox. Finish signing up on the account page.',
       orgTitle: 'Publisher org',
       orgHint:
         'A publisher org labels every pack you publish. It is required before submitting; changing it relabels all your packs at once.',
@@ -220,7 +244,7 @@ window.MB = (() => {
       authFill: 'Fill in email and password first.',
       authMin6: 'Password needs at least 6 characters.',
       pwFillRequired: 'Current password + new password (min 6) required.',
-      signupInstantHtml: 'Sign-up confirms instantly on this host (no SMTP).',
+      signupInstantHtml: 'Sign-up sends a confirmation code to your mailbox — enter it on the account page to finish.',
       adminNoteHtml: 'Reviewing requires an admin profile (<code class="font-mono">profiles.is_admin</code>).',
     },
     zh: {
@@ -239,6 +263,7 @@ window.MB = (() => {
       noPacks: '还没有 pack——来做第一个投稿人!',
       install: '安装',
       download: '下载 tarball',
+      downloads: '下载次数',
       healthSheet: '校验体检单',
       functionsWarn:
         '该 pack 含可执行函数规则(rules/functions.js),会在每个用户的 docwright 装载 pack 时执行——安装前请审查代码。',
@@ -284,6 +309,8 @@ window.MB = (() => {
       emptyQueue: '队列为空。',
       version: '版本',
       consumes: '消费上游',
+      compatibleFrom: '兼容下限',
+      compatibleFromHint: '作者声明的向后兼容下限：消费方版本不低于该值即可继续使用。更新前若存在低于下限的已装消费方，安装器会先提示再确认。',
       languages: '语言',
       requiresTopic: '需要话题',
       artifactPrefix: '产物前缀',
@@ -302,6 +329,27 @@ window.MB = (() => {
       newPassword: '新密码(至少 6 位)',
       changePassword: '修改密码',
       passwordChanged: '密码已修改,请用新密码重新登录。',
+      emailTitle: '修改邮箱',
+      emailHint: '账号以内部 id 为键,改邮箱不影响名下的 pack、组织和投稿记录。系统会向新邮箱发送验证码,输入验证码完成修改。',
+      currentEmail: '当前邮箱',
+      newEmail: '新邮箱',
+      changeEmail: '修改邮箱',
+      emailFillRequired: '请填写当前密码和新邮箱。',
+      emailInvalid: '邮箱格式不对。',
+      emailChangedSent: '验证码已发到新邮箱——在下方输入完成修改。',
+      emailChangeVerified: '邮箱已修改,下次请用新邮箱登录。',
+      confirmPassword: '确认新密码',
+      passwordMismatch: '两次输入的密码不一致。',
+      passwordWeak: '密码至少 6 位,需同时包含字母和数字。',
+      otpLabel: '邮件中的 6 位验证码',
+      otpSentSignup: '验证码已发送到 {email},输入后完成注册。',
+      otpFillRequired: '请输入邮件中的 6 位验证码。',
+      otpVerify: '验证',
+      otpResend: '重发验证码',
+      otpResent: '新的验证码已发出。',
+      otpVerified: '验证成功,已登录。',
+      signupNeedsConfirm: '注册会向邮箱发送验证码,在下方输入完成注册。',
+      signupConfirmThere: '验证码已发到你的邮箱,请回到账号页面输入验证码完成注册。',
       orgTitle: '发布者组织',
       orgHint: '组织标识你发布的所有 pack;投稿前必须设置,修改组织会一并更新你的全部 pack。',
       orgCurrent: '当前组织',
@@ -436,7 +484,7 @@ window.MB = (() => {
       authFill: '请先填写邮箱和密码。',
       authMin6: '密码至少 6 位。',
       pwFillRequired: '请填写当前密码，新密码至少 6 位。',
-      signupInstantHtml: '本机自托管无邮件服务，注册即时生效。',
+      signupInstantHtml: '注册会向邮箱发送验证码,在账号页面输入完成注册。',
       adminNoteHtml: '审核页需要管理员账号（<code class="font-mono">profiles.is_admin</code>）。',
     },
   }
@@ -501,6 +549,11 @@ window.MB = (() => {
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return iso
     return new Intl.DateTimeFormat(locale, options).format(date)
+  }
+  // Download counters render locale-grouped ("1,234"); absent counts (old
+  // market payload) fall back to 0 — read defensively at the boundary.
+  function fmtCount(n) {
+    return (Number(n) || 0).toLocaleString()
   }
   function t(key) {
     return I18N[lang()][key] ?? I18N.en[key] ?? key
@@ -1102,5 +1155,16 @@ window.MB = (() => {
     return { current, state: cmp === null ? 'new' : cmp > 0 ? 'update' : cmp === 0 ? 'unchanged' : 'tooLow' }
   }
 
-  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, get supabase() { return supabase } }
+  /** Shared signup password rule: min 6 chars, letters AND digits. */
+  function passwordOk(pw) {
+    return typeof pw === 'string' && pw.length >= 6 && /[A-Za-z]/.test(pw) && /\d/.test(pw)
+  }
+
+  /** GoTrue asked for email confirmation → finish on the account page's OTP
+   * panel (shared by submit/packs signup flows; the hash prefills the email). */
+  function finishSignupRedirect(email) {
+    location.href = '/account.html#confirm=' + encodeURIComponent(email)
+  }
+
+  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
 })()

@@ -32,6 +32,7 @@
           <div class="desc">${MB.esc(MB.localizedDesc(m.description))}</div>
           <div class="meta">
             ${(m.consumes || []).map(c => `<span class="chip">${MB.esc(c)}</span>`).join('')}
+            <span class="chip" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(m.downloads)}</span>
           </div>
         </div>`).join('')
       document.querySelectorAll('[data-href]').forEach(card => {
@@ -50,6 +51,7 @@
           <table class="kv max-w-2xl">
             <tr><td>${MB.t('category')}</td><td>${MB.esc(suite.category)}</td></tr>
             <tr><td>${MB.t('author')}</td><td>${MB.esc(suite.author)}</td></tr>
+            <tr><td title="${MB.esc(MB.t('downloads'))}">${MB.t('downloads')}</td><td class="font-mono">↓ ${MB.fmtCount(suite.downloads)}</td></tr>
             <tr><td>${MB.t('updated')}</td><td>${MB.esc(MB.fmtDateTime(suite.updated))}</td></tr>
           </table>
         </section>

@@ -248,6 +248,22 @@ fn suite_json(r: &SuiteRow) -> Value {
     })
 }
 
+/// Attach `downloads` to a suite card: the sum of its member packs' download
+/// counters. Installing a suite installs its members, so member downloads
+/// ARE the suite's downloads; members missing from the catalog contribute 0.
+fn suite_with_downloads(mut card: Value, totals: &BTreeMap<String, i64>) -> Value {
+    let total: i64 = card["members"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| m.as_str())
+        .map(|m| totals.get(m).copied().unwrap_or(0))
+        .sum();
+    card["downloads"] = json!(total);
+    card
+}
+
 // ---------------------------------------------------------------------------
 // Publisher surface: /api/my/suites
 
@@ -489,20 +505,22 @@ pub async fn suite_detail(
         .filter_map(|m| m.as_str().map(str::to_string))
         .collect::<Vec<_>>();
     let mut cards = Vec::with_capacity(members.len());
+    let totals = crate::api::packs::downloads_map(&state.db).await?;
     for member in &members {
-        let pack: Option<(String, String, Value, Value)> = sqlx::query_as(
-            "select name, version, description, consumes from packs \
+        let pack: Option<(String, String, Value, Value, i64)> = sqlx::query_as(
+            "select name, version, description, consumes, downloads from packs \
              where name = $1 and status = 'active'",
         )
         .bind(member)
         .fetch_optional(&state.db)
         .await?;
         match pack {
-            Some((name, version, description, consumes)) => cards.push(json!({
+            Some((name, version, description, consumes, downloads)) => cards.push(json!({
                 "name": name,
                 "version": version,
                 "description": description,
                 "consumes": consumes,
+                "downloads": downloads,
                 "missing": false,
             })),
             None => cards.push(json!({
@@ -514,20 +532,33 @@ pub async fn suite_detail(
 
     Ok(Json(json!({
         "ok": true,
-        "suite": suite_json(&row),
+        "suite": suite_with_downloads(suite_json(&row), &totals),
         "members": cards,
     })))
 }
 
 /// Every enabled suite as list records — shared by /api/suites and the
 /// /api/index `suites` array (same field structure per the design).
+/// Popularity-first, same rule as the pack listing: downloads desc, name
+/// asc on ties.
 pub(crate) async fn enabled_suites(db: &sqlx::PgPool) -> Result<Vec<Value>, AppError> {
     let rows: Vec<SuiteRow> = sqlx::query_as::<_, SuiteRow>(&format!(
         "select {SUITE_COLUMNS} from suites where enabled order by name"
     ))
     .fetch_all(db)
     .await?;
-    Ok(rows.iter().map(suite_json).collect())
+    let totals = crate::api::packs::downloads_map(db).await?;
+    let mut cards: Vec<Value> = rows
+        .iter()
+        .map(|r| suite_with_downloads(suite_json(r), &totals))
+        .collect();
+    cards.sort_by(|a, b| {
+        let by_downloads = b["downloads"].as_i64().unwrap_or(0).cmp(&a["downloads"].as_i64().unwrap_or(0));
+        by_downloads.then_with(|| {
+            a["name"].as_str().unwrap_or_default().cmp(b["name"].as_str().unwrap_or_default())
+        })
+    });
+    Ok(cards)
 }
 
 /// Suite membership map for pack cards: pack name → names of the enabled
