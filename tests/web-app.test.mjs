@@ -240,24 +240,29 @@ describe('installed-state bridge (what this machine already has)', () => {
   const FULL_STATE = {
     ok: true,
     packs: [
-      { name: 'cosmic-plan', version: '0.4.16', updateAvailable: false },
-      { name: 'cosmic-old', version: '1.0.0', updateAvailable: true },
+      { name: 'cosmic-plan', version: '0.4.16' },
+      { name: 'cosmic-old', version: '1.0.0' },
+      { name: 'cosmic-builtin', version: '0.7.3' },
     ],
     suites: [
       {
-        name: 'cosmic', version: '2.0.0', incomplete: true, updateAvailable: false,
+        name: 'cosmic', version: '2.0.0',
         members: [
-          { name: 'cosmic-plan', localVersion: '0.4.16', missing: false },
-          { name: 'cosmic-req', missing: true },
+          { name: 'cosmic-plan', localVersion: '0.4.16', marketVersion: '0.4.16', missing: false },
+          { name: 'cosmic-req', marketVersion: '1.0.0', missing: false },
         ],
       },
       {
-        name: 'full-suite', version: '1.0.0', incomplete: false, updateAvailable: true,
-        members: [{ name: 'cosmic-old', localVersion: '1.0.0', missing: false }],
+        name: 'full-suite', version: '1.0.0',
+        members: [{ name: 'cosmic-old', localVersion: '1.0.0', marketVersion: '2.0.0', missing: false }],
       },
       {
-        name: 'ghost-suite', version: '1.0.0', incomplete: true, updateAvailable: false,
+        name: 'ghost-suite', version: '1.0.0',
         members: [{ name: 'never-installed', missing: true }],
+      },
+      {
+        name: 'builtin-suite', version: '1.0.0',
+        members: [{ name: 'cosmic-builtin', marketVersion: '0.7.3', missing: false }],
       },
     ],
   }
@@ -272,12 +277,11 @@ describe('installed-state bridge (what this machine already has)', () => {
     expect(typeof request.id).toBe('string')
     deliverInstalled(app, FULL_STATE, request.id)
     const state = await Promise.all([p1, p2]).then(([s]) => s)
-    expect(state.packs.get('cosmic-plan')).toEqual({ version: '0.4.16', updateAvailable: false })
-    expect(state.packs.get('cosmic-old')).toEqual({ version: '1.0.0', updateAvailable: true })
+    expect(state.packs.get('cosmic-plan')).toBe('0.4.16')
+    expect(state.packs.get('cosmic-builtin')).toBe('0.7.3')
     const suite = state.suites.get('cosmic')
-    expect(suite.incomplete).toBe(true)
-    expect(suite.members[0]).toEqual({ name: 'cosmic-plan', localVersion: '0.4.16', missing: false })
-    expect(suite.members[1]).toEqual({ name: 'cosmic-req', missing: true })
+    expect(suite.members[0]).toEqual({ name: 'cosmic-plan', localVersion: '0.4.16', marketVersion: '0.4.16', missing: false })
+    expect(suite.members[1]).toEqual({ name: 'cosmic-req', marketVersion: '1.0.0', missing: false })
     expect(app.MB.installedNow()).toBe(state)
   })
 
@@ -312,27 +316,33 @@ describe('installed-state bridge (what this machine already has)', () => {
     }
   })
 
-  it('cardInstallState derives pack and suite standings', async () => {
+  it('cardInstallState derives pack and suite standings (all-origins view)', async () => {
     const { app, postedToParent } = framedApp()
     const statePromise = app.MB.installedState()
     deliverInstalled(app, FULL_STATE, postedToParent[0].id)
     await statePromise
-    // Packs: absent / installed / update.
-    expect(app.MB.cardInstallState('pack', 'cosmic-plan')).toBe('installed')
-    expect(app.MB.cardInstallState('pack', 'cosmic-old')).toBe('update')
+    // Packs: absent; installed at the card's version; update when the card
+    // shows a newer market version.
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan', '0.4.16')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan', '0.5.0')).toBe('update')
+    expect(app.MB.cardInstallState('pack', 'cosmic-old', '2.0.0')).toBe('update')
     expect(app.MB.cardInstallState('pack', 'cosmic-req')).toBe('absent')
-    // Suites: absent until some member is local; partial while incomplete;
-    // update once complete but behind the market; installed when current.
+    // Suites: absent until some member is present; partial while a member is
+    // neither present nor off-market; update when an installed member sits
+    // behind the market; installed otherwise. A BUILTIN-only member counts
+    // through the loaded-packs map (the doc_packs view).
     expect(app.MB.cardInstallState('suite', 'ghost-suite')).toBe('absent')
     expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('partial')
     expect(app.MB.cardInstallState('suite', 'full-suite')).toBe('update')
+    expect(app.MB.cardInstallState('suite', 'builtin-suite')).toBe('installed')
   })
 
   it('markInstalled records an in-page install; seeds the cache when empty', () => {
     const { app } = framedApp()
     // No state ever arrived → a fresh empty cache is seeded from the outcome.
     app.MB.markInstalled([{ name: 'cosmic-plan', version: '0.5.0' }], 'pack', 'cosmic-plan')
-    expect(app.MB.cardInstallState('pack', 'cosmic-plan')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan', '0.5.0')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan', '0.6.0')).toBe('update')
     // Suite seeding: outcomes become members, the suite reads installed.
     app.MB.markInstalled([{ name: 'cosmic-plan', version: '0.5.0' }], 'suite', 'cosmic')
     expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('installed')
@@ -345,7 +355,7 @@ describe('installed-state bridge (what this machine already has)', () => {
     await statePromise
     app.MB.markInstalled([{ name: 'cosmic-req', version: '1.1.0' }], 'suite', 'cosmic')
     expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('installed')
-    expect(app.MB.cardInstallState('pack', 'cosmic-req')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-req', '1.1.0')).toBe('installed')
   })
 
   it('the corner button reflects the standing: ✓ chip, 更新, or 安装', async () => {
@@ -354,13 +364,13 @@ describe('installed-state bridge (what this machine already has)', () => {
     deliverInstalled(app, FULL_STATE, postedToParent[0].id)
     await statePromise
     const card = app.createElement()
-    app.MB.mountCardInstallButton('pack', 'cosmic-plan', card)
+    app.MB.mountCardInstallButton('pack', 'cosmic-plan', card, '0.4.16')
     expect(card.children).toHaveLength(1)
     expect(card.children[0].textContent).toBe('✓ 已安装')
     expect(card.children[0].tagName).toBeUndefined() // a span, not a button
 
     const updateCard = app.createElement()
-    app.MB.mountCardInstallButton('pack', 'cosmic-old', updateCard)
+    app.MB.mountCardInstallButton('pack', 'cosmic-old', updateCard, '2.0.0')
     expect(updateCard.children[0].textContent).toBe('更新')
 
     const absentCard = app.createElement()

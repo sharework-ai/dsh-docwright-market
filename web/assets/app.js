@@ -182,6 +182,7 @@ window.MB = (() => {
       detailInstalled: 'Installed locally @{version} — up to date with the market.',
       detailUpdate: 'Local version @{local} — the market offers @{market}.',
       detailPartial: 'Some members are installed locally — installing installs every member.',
+      detailSuiteUpdate: 'Installed members are behind the market — installing updates every member.',
       searchBtn: 'Search',
       installNeedsDsh: 'Browse in DeepSeek Harness to install',
       downloadZip: 'Download ZIP',
@@ -428,6 +429,7 @@ window.MB = (() => {
       detailInstalled: '本机已安装 @{version}——与市场最新版一致。',
       detailUpdate: '本机为 @{local}——市场已有新版本 @{market}。',
       detailPartial: '本机已装部分成员——安装会一次装齐全部成员。',
+      detailSuiteUpdate: '本机已装成员落后于市场——安装会把全部成员更新到市场版本。',
       searchBtn: '搜索',
       installNeedsDsh: '请在 DeepSeek Harness 中浏览并安装',
       downloadZip: '下载 ZIP',
@@ -752,14 +754,17 @@ window.MB = (() => {
   // ---- installed-state bridge ----------------------------------------------
   // Cards and detail pages reflect what this machine already has installed.
   // The embedding tab is the only same-origin reader of the plugin's status
-  // routes (/api/docwright/pack-updates, /api/docwright/suites), so the site
-  // asks it once per page load and renders from the cached answer. Outside a
-  // DSH frame, with an OLD tab that never answers (timeout), or when the
-  // tab's status lanes fail (ok:false), the state stays null and every card
-  // keeps its plain install button — the pre-bridge behavior.
+  // routes, so the site asks it once per page load and renders from the
+  // cached answer. The tab reports the doc_packs view — EVERY loaded pack
+  // (builtin, packsDir, workspace…) — plus per-suite-member local and
+  // market versions; THIS site owns the comparison (it knows the market
+  // version each card shows). Outside a DSH frame, with an OLD tab that
+  // never answers (timeout), or when the tab reports a failed lane
+  // (ok:false), the state stays null and every card keeps its plain install
+  // button — the pre-bridge behavior.
   let installedSeq = 0
   const pendingInstalled = new Map()
-  let installedCache = null // null | { packs: Map<name,{version,updateAvailable}>, suites: Map<name,{version,incomplete,updateAvailable,members}> }
+  let installedCache = null // null | { packs: Map<name,version>, suites: Map<name,{version,members}> }
   let installedPromise = null
 
   /** Normalize a tab's installed-state reply into name-keyed maps; null when
@@ -769,7 +774,7 @@ window.MB = (() => {
     const packs = new Map()
     for (const p of Array.isArray(data.packs) ? data.packs : []) {
       if (typeof p?.name === 'string' && typeof p?.version === 'string') {
-        packs.set(p.name, { version: p.version, updateAvailable: p.updateAvailable === true })
+        packs.set(p.name, p.version)
       }
     }
     const suites = new Map()
@@ -780,14 +785,10 @@ window.MB = (() => {
           .map(m => ({
             name: m.name,
             ...(typeof m.localVersion === 'string' ? { localVersion: m.localVersion } : {}),
+            ...(typeof m.marketVersion === 'string' ? { marketVersion: m.marketVersion } : {}),
             missing: m.missing === true,
           }))
-        suites.set(s.name, {
-          version: s.version,
-          incomplete: s.incomplete === true,
-          updateAvailable: s.updateAvailable === true,
-          members,
-        })
+        suites.set(s.name, { version: s.version, members })
       }
     }
     return { packs, suites }
@@ -819,21 +820,40 @@ window.MB = (() => {
     return installedCache
   }
 
+  /** Member helpers shared by the suite standings below: a member is
+   * PRESENT when any origin (suite record or the loaded-packs map) has it,
+   * and SATISFIED when present or not on the market at all (nothing any
+   * install lane could bring). */
+  function suiteMemberPresent(state, m) {
+    return m.localVersion !== undefined || state.packs.has(m.name)
+  }
+
+  function suiteMemberLocal(state, m) {
+    return m.localVersion ?? state.packs.get(m.name)
+  }
+
   /** Card standing for one catalog entry: 'absent' (nothing local) |
-   * 'partial' (suite with some members) | 'update' | 'installed'. */
-  function cardInstallState(kind, name) {
+   * 'partial' (suite with some members missing) | 'update' | 'installed'.
+   * `marketVersion` is the version the card displays (pack cards and the
+   * detail pages pass it; without it an installed pack never reads as
+   * outdated). */
+  function cardInstallState(kind, name, marketVersion) {
     const state = installedCache
     if (!state) return 'absent'
     if (kind === 'pack') {
-      const row = state.packs.get(name)
-      if (!row) return 'absent'
-      return row.updateAvailable ? 'update' : 'installed'
+      const local = state.packs.get(name)
+      if (local === undefined) return 'absent'
+      return typeof marketVersion === 'string' && versionCompare(marketVersion, local) > 0 ? 'update' : 'installed'
     }
     const row = state.suites.get(name)
     if (!row) return 'absent'
-    if (!row.members.some(m => m.localVersion !== undefined)) return 'absent'
-    if (row.incomplete) return 'partial'
-    return row.updateAvailable ? 'update' : 'installed'
+    if (!row.members.some(m => suiteMemberPresent(state, m))) return 'absent'
+    if (row.members.some(m => !suiteMemberPresent(state, m) && m.missing !== true)) return 'partial'
+    const behind = row.members.some(m => {
+      const local = suiteMemberLocal(state, m)
+      return local !== undefined && m.marketVersion !== undefined && versionCompare(m.marketVersion, local) > 0
+    })
+    return behind ? 'update' : 'installed'
   }
 
   /** Record a successful in-page install into the cached state so later
@@ -845,17 +865,21 @@ window.MB = (() => {
     const state = installedCache
     const landed = (Array.isArray(outcomes) ? outcomes : []).filter(o => typeof o?.name === 'string' && typeof o?.version === 'string')
     for (const o of landed) {
-      state.packs.set(o.name, { version: o.version, updateAvailable: false })
+      state.packs.set(o.name, o.version)
     }
     if (kind === 'suite' && landed.length > 0) {
-      const existing = state.suites.get(name)
-      const members = existing
-        ? existing.members.map(m => {
-            const hit = landed.find(o => o.name === m.name)
-            return hit ? { ...m, localVersion: hit.version, missing: false } : m
-          })
-        : landed.map(o => ({ name: o.name, localVersion: o.version, missing: false }))
-      state.suites.set(name, { version: existing?.version ?? '', incomplete: false, updateAvailable: false, members })
+      let row = state.suites.get(name)
+      if (!row) {
+        row = { version: '', members: [] }
+        state.suites.set(name, row)
+      }
+      for (const m of row.members) {
+        const hit = landed.find(o => o.name === m.name)
+        if (hit) m.localVersion = hit.version
+      }
+      for (const o of landed) {
+        if (!row.members.some(m => m.name === o.name)) row.members.push({ name: o.name, localVersion: o.version, missing: false })
+      }
     }
   }
 
@@ -870,6 +894,9 @@ window.MB = (() => {
     pendingInstalls.set(id, { onAccepted, onResult })
     window.parent?.postMessage?.({ source: 'docwright-market', type: 'install-request', id, kind, name }, '*')
   }
+
+  /** Shared corner styling for the catalog card install buttons/chip. */
+  const CORNER_CLASS = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
 
   /** Mount the one-click install button + status line into `host` (a plain
    * element inside the page's install section). Tailwind-styled like the
@@ -897,20 +924,26 @@ window.MB = (() => {
     const show = text => { status.textContent = text; status.hidden = false }
     void askInstalledState().then(state => {
       if (!state) return
-      const row = kind === 'pack' ? state.packs.get(name) : state.suites.get(name)
-      if (!row) return
       if (kind === 'pack') {
-        if (row.updateAvailable && marketVersion) {
-          show(t('detailUpdate').replaceAll('{local}', row.version).replaceAll('{market}', marketVersion))
+        const local = state.packs.get(name)
+        if (local === undefined) return
+        if (marketVersion && versionCompare(marketVersion, local) > 0) {
+          show(t('detailUpdate').replaceAll('{local}', local).replaceAll('{market}', marketVersion))
         } else {
-          show(t('detailInstalled').replaceAll('{version}', row.version))
+          show(t('detailInstalled').replaceAll('{version}', local))
         }
         return
       }
-      if (!row.members.some(m => m.localVersion !== undefined)) return
-      if (row.incomplete) show(t('detailPartial'))
-      else if (row.updateAvailable && marketVersion) {
-        show(t('detailUpdate').replaceAll('{local}', row.version).replaceAll('{market}', marketVersion))
+      const row = state.suites.get(name)
+      if (!row) return
+      if (!row.members.some(m => suiteMemberPresent(state, m))) return
+      if (row.members.some(m => !suiteMemberPresent(state, m) && m.missing !== true)) {
+        show(t('detailPartial'))
+      } else if (row.members.some(m => {
+        const local = suiteMemberLocal(state, m)
+        return local !== undefined && m.marketVersion !== undefined && versionCompare(m.marketVersion, local) > 0
+      })) {
+        show(t('detailSuiteUpdate'))
       } else {
         show(t('detailInstalled').replaceAll('{version}', row.version))
       }
@@ -939,21 +972,21 @@ window.MB = (() => {
    * spinner face and the outcome inline. Reflects the installed state once
    * the bridge answered: up-to-date cards get a static ✓ chip, outdated ones
    * an update-labeled button, partial suites keep install (it completes
-   * them). No-op when NOT framed by DSH. */
-  function mountCardInstallButton(kind, name, card) {
+   * them). `marketVersion` is the version the card displays. No-op when NOT
+   * framed by DSH. */
+  function mountCardInstallButton(kind, name, card, marketVersion) {
     if (!card) return
     // Outside a DSH frame there is no install lane — render nothing rather
     // than a hint on every card (the hint lives on the detail pages).
     if (!inDsh()) return
-    const CORNER_CLASS = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
-    if (cardInstallState(kind, name) === 'installed') {
+    if (cardInstallState(kind, name, marketVersion) === 'installed') {
       const chip = document.createElement('span')
       chip.className = 'absolute right-3 top-3 rounded-full border border-primary/40 bg-primary/10 px-3 py-0.5 text-xs font-medium text-primary dark:border-accent/40 dark:bg-accent/10 dark:text-accent-strong'
       chip.textContent = `✓ ${t('cardInstalledOk')}`
       card.appendChild(chip)
       return
     }
-    const state = cardInstallState(kind, name)
+    const state = cardInstallState(kind, name, marketVersion)
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.title = state === 'update' ? t('cardUpdateTitle') : state === 'partial' ? t('cardPartial') : t('installHereBtn')

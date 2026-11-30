@@ -90,14 +90,17 @@
         .join('')
       document.getElementById('empty').classList.toggle('hidden', packs.length + suites.length > 0)
       // Whole-card navigation (item: click anywhere on the body) plus the
-      // corner one-click install inside a real DSH frame.
+      // corner one-click install inside a real DSH frame (the card's market
+      // version feeds the installed/update standing).
       grid.querySelectorAll('[data-href]').forEach(card => {
         card.addEventListener('click', e => {
           if (e.target.closest('a, button, input, select, textarea')) return
           location.href = card.dataset.href
         })
-        MB.mountCardInstallButton(packs.some(p => `/pack.html?name=${encodeURIComponent(p.name)}` === card.dataset.href) ? 'pack' : 'suite',
-          decodeURIComponent((card.dataset.href.match(/name=([^&]+)/) || [])[1] || ''), card)
+        const kind = packs.some(p => `/pack.html?name=${encodeURIComponent(p.name)}` === card.dataset.href) ? 'pack' : 'suite'
+        const nm = decodeURIComponent((card.dataset.href.match(/name=([^&]+)/) || [])[1] || '')
+        const item = kind === 'pack' ? packsAll.find(p => p.name === nm) : suitesAll.find(s => s.name === nm)
+        MB.mountCardInstallButton(kind, nm, card, item?.version)
       })
       grid.querySelectorAll('[data-zip-pack]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); MB.downloadZip('pack', a.dataset.zipPack, a) }))
       grid.querySelectorAll('[data-zip-suite]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); MB.downloadZip('suite', a.dataset.zipSuite, a) }))
