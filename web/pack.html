@@ -117,7 +117,7 @@
           }).catch(() => {})
       }
       MB.header('browse')
-      MB.mountInstallButton('pack', pack.name, document.getElementById('install-bridge'))
+      MB.mountInstallButton('pack', pack.name, document.getElementById('install-bridge'), { marketVersion: pack.version })
     }
 
     MB.header('browse')

@@ -4,7 +4,7 @@
 // ?lang=&tz= entry-parameter application, and the idempotent header (the
 // double-header regression).
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fileURLToPath } from 'node:url'
 
 const APP_JS = readFileSync(fileURLToPath(new URL('../web/assets/app.js', import.meta.url)), 'utf8')
@@ -25,11 +25,16 @@ function loadAppBrowser({ search = '', storage = {}, windowOverrides = {} } = {}
       className: '',
       value: '',
       textContent: '',
+      title: '',
+      hidden: true,
+      disabled: false,
+      children: [],
       classList: { add() {}, remove() {}, toggle() {} },
       querySelector: () => fakeElement(),
       querySelectorAll: () => [],
       addEventListener() {},
       prepend() {},
+      appendChild(child) { el.children.push(child) },
       remove() { removedHeaders += 1 },
     }
     Object.defineProperty(el, 'innerHTML', {
@@ -64,9 +69,11 @@ function loadAppBrowser({ search = '', storage = {}, windowOverrides = {} } = {}
     postMessage(msg) { posted.push(msg) },
     ...windowOverrides,
   }
+  // parent: 'self' simulates a real standalone browser (window.parent === window).
+  if (windowOverrides.parent === 'self') sandbox.parent = sandbox
   const fn = new Function('window', 'localStorage', 'location', 'navigator', 'history', 'document', APP_JS)
   fn(sandbox, sandbox.localStorage, sandbox.location, sandbox.navigator, sandbox.history, document)
-  return { MB: sandbox.MB, store, headerElements, replacedUrl, removedCount: () => removedHeaders, posted, windowListeners }
+  return { MB: sandbox.MB, store, headerElements, replacedUrl, removedCount: () => removedHeaders, posted, windowListeners, createElement: document.createElement }
 }
 
 describe('MB.fmtDateTime (format follows language, zone follows picker)', () => {
@@ -215,6 +222,163 @@ describe('in-DSH install bridge', () => {
     // The id is single-shot: a replayed result does not fire again.
     onMessage({ data: { source: 'docwright-market', type: 'install-result', id: request.id, ok: true } })
     expect(results).toHaveLength(1)
+  })
+})
+
+describe('installed-state bridge (what this machine already has)', () => {
+  /** Deliver an installed-state reply into the app's captured listener. */
+  function deliverInstalled(app, data, id) {
+    app.windowListeners.message[0]({ data: { source: 'docwright-market', type: 'installed-state', id, ...data } })
+  }
+
+  function framedApp() {
+    const postedToParent = []
+    const app = loadAppBrowser({ windowOverrides: { parent: { postMessage: msg => postedToParent.push(msg) } } })
+    return { app, postedToParent }
+  }
+
+  const FULL_STATE = {
+    ok: true,
+    packs: [
+      { name: 'cosmic-plan', version: '0.4.16', updateAvailable: false },
+      { name: 'cosmic-old', version: '1.0.0', updateAvailable: true },
+    ],
+    suites: [
+      {
+        name: 'cosmic', version: '2.0.0', incomplete: true, updateAvailable: false,
+        members: [
+          { name: 'cosmic-plan', localVersion: '0.4.16', missing: false },
+          { name: 'cosmic-req', missing: true },
+        ],
+      },
+      {
+        name: 'full-suite', version: '1.0.0', incomplete: false, updateAvailable: true,
+        members: [{ name: 'cosmic-old', localVersion: '1.0.0', missing: false }],
+      },
+      {
+        name: 'ghost-suite', version: '1.0.0', incomplete: true, updateAvailable: false,
+        members: [{ name: 'never-installed', missing: true }],
+      },
+    ],
+  }
+
+  it('requests once, normalizes the reply into name-keyed maps, caches it', async () => {
+    const { app, postedToParent } = framedApp()
+    const p1 = app.MB.installedState()
+    const p2 = app.MB.installedState() // shared request — no second post
+    expect(postedToParent).toHaveLength(1)
+    const request = postedToParent[0]
+    expect(request).toMatchObject({ source: 'docwright-market', type: 'installed-request' })
+    expect(typeof request.id).toBe('string')
+    deliverInstalled(app, FULL_STATE, request.id)
+    const state = await Promise.all([p1, p2]).then(([s]) => s)
+    expect(state.packs.get('cosmic-plan')).toEqual({ version: '0.4.16', updateAvailable: false })
+    expect(state.packs.get('cosmic-old')).toEqual({ version: '1.0.0', updateAvailable: true })
+    const suite = state.suites.get('cosmic')
+    expect(suite.incomplete).toBe(true)
+    expect(suite.members[0]).toEqual({ name: 'cosmic-plan', localVersion: '0.4.16', missing: false })
+    expect(suite.members[1]).toEqual({ name: 'cosmic-req', missing: true })
+    expect(app.MB.installedNow()).toBe(state)
+  })
+
+  it('a failed lane (ok:false) answers null; unknown ids and foreign sources are ignored', async () => {
+    const { app, postedToParent } = framedApp()
+    const statePromise = app.MB.installedState()
+    const onMessage = app.windowListeners.message[0]
+    const requestId = postedToParent[0].id
+    onMessage({ data: { source: 'docwright-market', type: 'installed-state', id: 'unknown', ok: true, packs: [], suites: [] } })
+    onMessage({ data: { source: 'other', type: 'installed-state', id: requestId, ok: true, packs: [], suites: [] } })
+    // Neither bogus reply settled the pending promise.
+    let settled = false
+    statePromise.then(() => { settled = true })
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+    expect(settled).toBe(false)
+    // The REAL reply under the request's id resolves; ok:false degrades to null.
+    deliverInstalled(app, { ok: false, packs: [], suites: [] }, requestId)
+    expect(await statePromise).toBeNull()
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan')).toBe('absent')
+  })
+
+  it('an old tab that never answers resolves null after the timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const { app } = framedApp()
+      const statePromise = app.MB.installedState()
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(await statePromise).toBeNull()
+      expect(app.MB.installedNow()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cardInstallState derives pack and suite standings', async () => {
+    const { app, postedToParent } = framedApp()
+    const statePromise = app.MB.installedState()
+    deliverInstalled(app, FULL_STATE, postedToParent[0].id)
+    await statePromise
+    // Packs: absent / installed / update.
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-old')).toBe('update')
+    expect(app.MB.cardInstallState('pack', 'cosmic-req')).toBe('absent')
+    // Suites: absent until some member is local; partial while incomplete;
+    // update once complete but behind the market; installed when current.
+    expect(app.MB.cardInstallState('suite', 'ghost-suite')).toBe('absent')
+    expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('partial')
+    expect(app.MB.cardInstallState('suite', 'full-suite')).toBe('update')
+  })
+
+  it('markInstalled records an in-page install; seeds the cache when empty', () => {
+    const { app } = framedApp()
+    // No state ever arrived → a fresh empty cache is seeded from the outcome.
+    app.MB.markInstalled([{ name: 'cosmic-plan', version: '0.5.0' }], 'pack', 'cosmic-plan')
+    expect(app.MB.cardInstallState('pack', 'cosmic-plan')).toBe('installed')
+    // Suite seeding: outcomes become members, the suite reads installed.
+    app.MB.markInstalled([{ name: 'cosmic-plan', version: '0.5.0' }], 'suite', 'cosmic')
+    expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('installed')
+  })
+
+  it('markInstalled completes a partial suite row from the outcomes', async () => {
+    const { app, postedToParent } = framedApp()
+    const statePromise = app.MB.installedState()
+    deliverInstalled(app, FULL_STATE, postedToParent[0].id)
+    await statePromise
+    app.MB.markInstalled([{ name: 'cosmic-req', version: '1.1.0' }], 'suite', 'cosmic')
+    expect(app.MB.cardInstallState('suite', 'cosmic')).toBe('installed')
+    expect(app.MB.cardInstallState('pack', 'cosmic-req')).toBe('installed')
+  })
+
+  it('the corner button reflects the standing: ✓ chip, 更新, or 安装', async () => {
+    const { app, postedToParent } = framedApp()
+    const statePromise = app.MB.installedState()
+    deliverInstalled(app, FULL_STATE, postedToParent[0].id)
+    await statePromise
+    const card = app.createElement()
+    app.MB.mountCardInstallButton('pack', 'cosmic-plan', card)
+    expect(card.children).toHaveLength(1)
+    expect(card.children[0].textContent).toBe('✓ 已安装')
+    expect(card.children[0].tagName).toBeUndefined() // a span, not a button
+
+    const updateCard = app.createElement()
+    app.MB.mountCardInstallButton('pack', 'cosmic-old', updateCard)
+    expect(updateCard.children[0].textContent).toBe('更新')
+
+    const absentCard = app.createElement()
+    app.MB.mountCardInstallButton('pack', 'cosmic-req', absentCard)
+    expect(absentCard.children[0].textContent).toBe('安装')
+
+    const partialCard = app.createElement()
+    app.MB.mountCardInstallButton('suite', 'cosmic', partialCard)
+    expect(partialCard.children[0].textContent).toBe('安装')
+    expect(partialCard.children[0].title).toBe('部分安装——点击装齐缺失成员')
+  })
+
+  it('standalone visitors (not framed) get no corner button and null state', async () => {
+    const app = loadAppBrowser({ windowOverrides: { parent: 'self' } })
+    expect(await app.MB.installedState()).toBeNull()
+    const card = app.createElement()
+    app.MB.mountCardInstallButton('pack', 'cosmic-plan', card)
+    expect(card.children).toHaveLength(0)
   })
 })
 

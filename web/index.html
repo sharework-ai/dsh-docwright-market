@@ -119,9 +119,14 @@
     MB.header('browse')
     // Suites and packs list TOGETHER in one grid — suite members are hidden
     // from the pack listing server-side, so each entry appears exactly once.
+    // The installed-state answer arrives with the catalog (one Promise.all):
+    // corner buttons then render 已安装/更新 instead of a plain 安装.
     let packsAll = []
     let suitesAll = []
-    MB.api('/api/packs').then(({ packs, suites }) => {
+    Promise.all([
+      MB.api('/api/packs'),
+      MB.installedState(),
+    ]).then(([{ packs, suites }]) => {
       packsAll = packs
       suitesAll = suites || []
       renderChips()

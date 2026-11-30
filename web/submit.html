@@ -14,8 +14,7 @@
 
     <div id="auth-box" class="card">
       <label class="field"><span data-i18n="email"></span><input id="email" type="email" autocomplete="email"></label>
-      <label class="field"><span data-i18n="password"></span><input id="password" type="password" autocomplete="new-password" minlength="6"></label>
-      <label class="field"><span data-i18n="confirmPassword"></span><input id="password2" type="password" autocomplete="new-password" minlength="6"></label>
+      <label class="field"><span data-i18n="password"></span><input id="password" type="password" autocomplete="current-password"></label>
       <div id="auth-error"></div>
       <button id="btn-signin" class="primary" data-i18n="signIn"></button>
       <button id="btn-signup" class="secondary" data-i18n="signUp"></button>
@@ -49,14 +48,24 @@
     function readCreds() {
       const email = document.getElementById('email').value.trim()
       const password = document.getElementById('password').value
-      const password2 = document.getElementById('password2').value
       const box = document.getElementById('auth-error')
       if (!email || !password) {
         box.innerHTML = `<div class="notice bad">${MB.esc(MB.t('authFill'))} ${MB.esc(MB.t('authMin6'))}</div>`
         return null
       }
       box.innerHTML = ''
-      return { email, password, password2 }
+      return { email, password }
+    }
+
+    // Enter in the login fields submits the sign-in (the box is no <form>,
+    // so without this an Enter press would do nothing).
+    for (const fieldId of ['email', 'password']) {
+      document.getElementById(fieldId).addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          document.getElementById('btn-signin').click()
+        }
+      })
     }
 
     document.getElementById('btn-signin').addEventListener('click', async () => {
@@ -71,10 +80,6 @@
       const box = document.getElementById('auth-error')
       const creds = readCreds()
       if (!creds) return
-      if (creds.password !== creds.password2) {
-        box.innerHTML = `<div class="notice bad">${MB.esc(MB.t('passwordMismatch'))}</div>`
-        return
-      }
       if (!MB.passwordOk(creds.password)) {
         box.innerHTML = `<div class="notice bad">${MB.esc(MB.t('passwordWeak'))}</div>`
         return

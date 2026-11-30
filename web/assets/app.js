@@ -165,7 +165,7 @@ window.MB = (() => {
       loading: 'Loading…',
       heroTitleHtml: 'Generate consistent documents —<br>start by installing a <span class="hero-grad">pack</span>.',
       heroSubHtml: 'The scenario-pack market for docwright: generator prompts, JSON schemas, checking rules and templates — machine-verified (<code class="font-mono text-primary dark:text-accent-strong">pack:check</code> green) + human-reviewed, installed straight into your <code class="font-mono text-primary dark:text-accent-strong">packsDir</code>.',
-      footerHtml: 'No pack fits? Just say: <strong>“please create a dsh-docwright pack or suite for me — here is what I need…”</strong> — <a href="https://github.com/sharework-ai/dsh-docwright-market">source</a>',
+      footerHtml: 'No pack fits? Just say: <strong>“please create a dsh-docwright pack or suite for me — here is what I need…”</strong>',
       yes: 'yes',
       no: 'no',
       cliSummary: 'CLI (outside a DSH session)',
@@ -176,6 +176,12 @@ window.MB = (() => {
       cardInstall: 'Install',
       cardInstalledOk: 'Installed',
       cardInstallFail: 'Failed',
+      cardUpdate: 'Update',
+      cardUpdateTitle: 'An older version is installed locally — click to update',
+      cardPartial: 'Partially installed — click to install the missing members',
+      detailInstalled: 'Installed locally @{version} — up to date with the market.',
+      detailUpdate: 'Local version @{local} — the market offers @{market}.',
+      detailPartial: 'Some members are installed locally — installing installs every member.',
       searchBtn: 'Search',
       installNeedsDsh: 'Browse in DeepSeek Harness to install',
       downloadZip: 'Download ZIP',
@@ -405,7 +411,7 @@ window.MB = (() => {
       loading: '加载中…',
       heroTitleHtml: '生成规范一致的文档，<br>从安装一个 <span class="hero-grad">pack</span> 开始。',
       heroSubHtml: 'docwright 的场景 pack 市场：生成 prompt、JSON Schema、校验规则与模板；机器校验（<code class="font-mono text-primary dark:text-accent-strong">pack:check</code> 全绿）+ 人工审核，装进你的 <code class="font-mono text-primary dark:text-accent-strong">packsDir</code> 即用。',
-      footerHtml: '没有找到合适的 pack？您可以试着说：<strong>“请帮我创建一个 dsh-docwright 的 pack 或 suite，具体要求如下……”</strong>——<a href="https://github.com/sharework-ai/dsh-docwright-market">源码</a>',
+      footerHtml: '没有找到合适的 pack？您可以试着说：<strong>“请帮我创建一个 dsh-docwright 的 pack 或 suite，具体要求如下……”</strong>',
       yes: '是',
       no: '否',
       cliSummary: 'CLI（在 DSH 会话之外）',
@@ -416,6 +422,12 @@ window.MB = (() => {
       cardInstall: '安装',
       cardInstalledOk: '已安装',
       cardInstallFail: '失败',
+      cardUpdate: '更新',
+      cardUpdateTitle: '本机已装旧版本——点击更新',
+      cardPartial: '部分安装——点击装齐缺失成员',
+      detailInstalled: '本机已安装 @{version}——与市场最新版一致。',
+      detailUpdate: '本机为 @{local}——市场已有新版本 @{market}。',
+      detailPartial: '本机已装部分成员——安装会一次装齐全部成员。',
       searchBtn: '搜索',
       installNeedsDsh: '请在 DeepSeek Harness 中浏览并安装',
       downloadZip: '下载 ZIP',
@@ -716,6 +728,15 @@ window.MB = (() => {
   window.addEventListener?.('message', event => {
     const data = event.data
     if (typeof data !== 'object' || data === null || data.source !== 'docwright-market') return
+    if (data.type === 'installed-state') {
+      const resolve = pendingInstalled.get(data.id)
+      if (!resolve) return
+      pendingInstalled.delete(data.id)
+      const state = normalizeInstalledState(data)
+      installedCache = state
+      resolve(state)
+      return
+    }
     const pending = pendingInstalls.get(data.id)
     if (!pending) return
     if (data.type === 'install-accepted') {
@@ -727,6 +748,116 @@ window.MB = (() => {
       pending.onResult(data)
     }
   })
+
+  // ---- installed-state bridge ----------------------------------------------
+  // Cards and detail pages reflect what this machine already has installed.
+  // The embedding tab is the only same-origin reader of the plugin's status
+  // routes (/api/docwright/pack-updates, /api/docwright/suites), so the site
+  // asks it once per page load and renders from the cached answer. Outside a
+  // DSH frame, with an OLD tab that never answers (timeout), or when the
+  // tab's status lanes fail (ok:false), the state stays null and every card
+  // keeps its plain install button — the pre-bridge behavior.
+  let installedSeq = 0
+  const pendingInstalled = new Map()
+  let installedCache = null // null | { packs: Map<name,{version,updateAvailable}>, suites: Map<name,{version,incomplete,updateAvailable,members}> }
+  let installedPromise = null
+
+  /** Normalize a tab's installed-state reply into name-keyed maps; null when
+   * the tab reported a failed lane or sent rows without name+version. */
+  function normalizeInstalledState(data) {
+    if (typeof data !== 'object' || data === null || data.ok !== true) return null
+    const packs = new Map()
+    for (const p of Array.isArray(data.packs) ? data.packs : []) {
+      if (typeof p?.name === 'string' && typeof p?.version === 'string') {
+        packs.set(p.name, { version: p.version, updateAvailable: p.updateAvailable === true })
+      }
+    }
+    const suites = new Map()
+    for (const s of Array.isArray(data.suites) ? data.suites : []) {
+      if (typeof s?.name === 'string' && typeof s?.version === 'string') {
+        const members = (Array.isArray(s.members) ? s.members : [])
+          .filter(m => typeof m?.name === 'string')
+          .map(m => ({
+            name: m.name,
+            ...(typeof m.localVersion === 'string' ? { localVersion: m.localVersion } : {}),
+            missing: m.missing === true,
+          }))
+        suites.set(s.name, {
+          version: s.version,
+          incomplete: s.incomplete === true,
+          updateAvailable: s.updateAvailable === true,
+          members,
+        })
+      }
+    }
+    return { packs, suites }
+  }
+
+  /** Ask the embedding tab once for the installed state; the promise caches
+   * (repeated calls share one request). A 4s timeout resolves null so an old
+   * plugin tab can never hang the catalog render. */
+  function askInstalledState() {
+    if (!inDsh()) return Promise.resolve(null)
+    if (installedPromise) return installedPromise
+    installedPromise = new Promise(resolve => {
+      const id = `dw-installed-${Date.now()}-${installedSeq++}`
+      const timer = setTimeout(() => {
+        if (pendingInstalled.delete(id)) resolve(null)
+      }, 4000)
+      pendingInstalled.set(id, state => {
+        clearTimeout(timer)
+        resolve(state)
+      })
+      window.parent?.postMessage?.({ source: 'docwright-market', type: 'installed-request', id }, '*')
+    })
+    return installedPromise
+  }
+
+  /** Synchronous read of the cached state — null before the promise resolves
+   * (pages await MB.installedState() before their first render). */
+  function installedNow() {
+    return installedCache
+  }
+
+  /** Card standing for one catalog entry: 'absent' (nothing local) |
+   * 'partial' (suite with some members) | 'update' | 'installed'. */
+  function cardInstallState(kind, name) {
+    const state = installedCache
+    if (!state) return 'absent'
+    if (kind === 'pack') {
+      const row = state.packs.get(name)
+      if (!row) return 'absent'
+      return row.updateAvailable ? 'update' : 'installed'
+    }
+    const row = state.suites.get(name)
+    if (!row) return 'absent'
+    if (!row.members.some(m => m.localVersion !== undefined)) return 'absent'
+    if (row.incomplete) return 'partial'
+    return row.updateAvailable ? 'update' : 'installed'
+  }
+
+  /** Record a successful in-page install into the cached state so later
+   * re-renders (the search filter re-creates every card) keep the ✓ marker.
+   * When no state ever arrived, a fresh empty cache is seeded — the just-
+   * installed entries are then the only "installed" ones, which is true. */
+  function markInstalled(outcomes, kind, name) {
+    if (!installedCache) installedCache = { packs: new Map(), suites: new Map() }
+    const state = installedCache
+    const landed = (Array.isArray(outcomes) ? outcomes : []).filter(o => typeof o?.name === 'string' && typeof o?.version === 'string')
+    for (const o of landed) {
+      state.packs.set(o.name, { version: o.version, updateAvailable: false })
+    }
+    if (kind === 'suite' && landed.length > 0) {
+      const existing = state.suites.get(name)
+      const members = existing
+        ? existing.members.map(m => {
+            const hit = landed.find(o => o.name === m.name)
+            return hit ? { ...m, localVersion: hit.version, missing: false } : m
+          })
+        : landed.map(o => ({ name: o.name, localVersion: o.version, missing: false }))
+      state.suites.set(name, { version: existing?.version ?? '', incomplete: false, updateAvailable: false, members })
+    }
+  }
 
   /** True when the site is framed (i.e. embedded by the docwright market tab). */
   function inDsh() {
@@ -743,8 +874,10 @@ window.MB = (() => {
   /** Mount the one-click install button + status line into `host` (a plain
    * element inside the page's install section). Tailwind-styled like the
    * page's other primary buttons; a no-op when the site is NOT framed, so
-   * standalone visitors keep the session/CLI instructions only. */
-  function mountInstallButton(kind, name, host) {
+   * standalone visitors keep the session/CLI instructions only. When the
+   * installed-state bridge answers, the status line opens with the local
+   * standing (installed @version / update available / partial suite). */
+  function mountInstallButton(kind, name, host, { marketVersion } = {}) {
     if (!host) return
     if (!inDsh()) {
       const hint = document.createElement('p')
@@ -762,6 +895,26 @@ window.MB = (() => {
     const button = wrap.querySelector('button')
     const status = wrap.querySelector('[data-slot="status"]')
     const show = text => { status.textContent = text; status.hidden = false }
+    void askInstalledState().then(state => {
+      if (!state) return
+      const row = kind === 'pack' ? state.packs.get(name) : state.suites.get(name)
+      if (!row) return
+      if (kind === 'pack') {
+        if (row.updateAvailable && marketVersion) {
+          show(t('detailUpdate').replaceAll('{local}', row.version).replaceAll('{market}', marketVersion))
+        } else {
+          show(t('detailInstalled').replaceAll('{version}', row.version))
+        }
+        return
+      }
+      if (!row.members.some(m => m.localVersion !== undefined)) return
+      if (row.incomplete) show(t('detailPartial'))
+      else if (row.updateAvailable && marketVersion) {
+        show(t('detailUpdate').replaceAll('{local}', row.version).replaceAll('{market}', marketVersion))
+      } else {
+        show(t('detailInstalled').replaceAll('{version}', row.version))
+      }
+    })
     button.addEventListener('click', () => {
       if (!window.confirm(t('installConfirm').replaceAll('{name}', name))) return
       button.disabled = true
@@ -770,6 +923,7 @@ window.MB = (() => {
         onResult(result) {
           button.disabled = false
           if (result.ok) {
+            markInstalled(result.installed, kind, name)
             const landed = Array.isArray(result.installed) ? result.installed.length : 0
             show(`${t('installDone')} (${landed})`)
           } else {
@@ -782,17 +936,29 @@ window.MB = (() => {
 
   /** Compact corner install button for catalog cards: absolute top-right
    * (the card template must carry the `relative` class), shows a pending
-   * spinner face and the outcome inline. No-op when NOT framed by DSH. */
+   * spinner face and the outcome inline. Reflects the installed state once
+   * the bridge answered: up-to-date cards get a static ✓ chip, outdated ones
+   * an update-labeled button, partial suites keep install (it completes
+   * them). No-op when NOT framed by DSH. */
   function mountCardInstallButton(kind, name, card) {
     if (!card) return
     // Outside a DSH frame there is no install lane — render nothing rather
     // than a hint on every card (the hint lives on the detail pages).
     if (!inDsh()) return
+    const CORNER_CLASS = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
+    if (cardInstallState(kind, name) === 'installed') {
+      const chip = document.createElement('span')
+      chip.className = 'absolute right-3 top-3 rounded-full border border-primary/40 bg-primary/10 px-3 py-0.5 text-xs font-medium text-primary dark:border-accent/40 dark:bg-accent/10 dark:text-accent-strong'
+      chip.textContent = `✓ ${t('cardInstalledOk')}`
+      card.appendChild(chip)
+      return
+    }
+    const state = cardInstallState(kind, name)
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.title = t('installHereBtn')
-    btn.className = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
-    btn.textContent = t('cardInstall')
+    btn.title = state === 'update' ? t('cardUpdateTitle') : state === 'partial' ? t('cardPartial') : t('installHereBtn')
+    btn.className = CORNER_CLASS
+    btn.textContent = state === 'update' ? t('cardUpdate') : t('cardInstall')
     card.appendChild(btn)
     btn.addEventListener('click', e => {
       e.stopPropagation()
@@ -802,6 +968,7 @@ window.MB = (() => {
         onResult(result) {
           btn.disabled = false
           if (result.ok) {
+            markInstalled(result.installed, kind, name)
             btn.textContent = `✓ ${t('cardInstalledOk')}`
             btn.classList.add('!border-primary', '!text-primary', 'dark:!border-accent', 'dark:!text-accent-strong')
           } else {
@@ -1166,5 +1333,5 @@ window.MB = (() => {
     location.href = '/account.html#confirm=' + encodeURIComponent(email)
   }
 
-  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
+  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, installedState: askInstalledState, installedNow, cardInstallState, markInstalled, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
 })()
