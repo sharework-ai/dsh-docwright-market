@@ -184,7 +184,10 @@ window.MB = (() => {
       detailPartial: 'Some members are installed locally — installing installs every member.',
       detailSuiteUpdate: 'Installed members are behind the market — installing updates every member.',
       searchBtn: 'Search',
-      installNeedsDsh: 'Browse in DeepSeek Harness to install',
+      guideTitle: 'To install suites and packs on this machine, set up two things first:',
+      guideHtml: '<li>Install <a href="https://github.com/deepseek-ai/deepseek-harness" target="_blank" rel="noopener">DeepSeek Harness</a> — the DSH host, with its web UI.</li>'
+        + '<li>In DSH\'s plugin market, search for and install the <code class="font-mono">dsh-docwright</code> plugin — it powers this market.</li>'
+        + '<li>Open the Docwright market from DSH\'s sidebar to come back here: every card then shows an <b>Install</b> button in its top-right corner — one click installs into your packsDir, usable in the current session without a restart.</li>',
       downloadZip: 'Download ZIP',
       bundleSuite: 'Suite',
       bundlePack: 'Pack',
@@ -431,7 +434,10 @@ window.MB = (() => {
       detailPartial: '本机已装部分成员——安装会一次装齐全部成员。',
       detailSuiteUpdate: '本机已装成员落后于市场——安装会把全部成员更新到市场版本。',
       searchBtn: '搜索',
-      installNeedsDsh: '请在 DeepSeek Harness 中浏览并安装',
+      guideTitle: '要把套件或包装进本机，请先完成两步准备：',
+      guideHtml: '<li>安装 <a href="https://github.com/deepseek-ai/deepseek-harness" target="_blank" rel="noopener">DeepSeek Harness</a>（DSH 宿主，自带 Web 界面）。</li>'
+        + '<li>在 DSH 的插件市场里搜索并安装 <code class="font-mono">dsh-docwright</code> 插件——本市场由它提供。</li>'
+        + '<li>从 DSH 侧边栏打开「Docwright 市场」回到本页：每张套件和包的卡片右上角都会出现<b>安装</b>按钮——点击即装进本机，装完当前会话立即可用，无需重启。</li>',
       downloadZip: '下载 ZIP',
       bundleSuite: '套件',
       bundlePack: 'Pack',
@@ -898,19 +904,33 @@ window.MB = (() => {
   /** Shared corner styling for the catalog card install buttons/chip. */
   const CORNER_CLASS = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
 
+  /** Mount the standalone-visitor onboarding guide into `host`: how to set
+   * up DeepSeek Harness + the docwright plugin, then come back to install
+   * from the cards' corner buttons. A no-op when the site IS framed by DSH —
+   * embedded visitors already have the install lane and see no guide. */
+  function mountInstallGuide(host) {
+    if (!host || inDsh()) return
+    host.classList?.remove('hidden')
+    // guideHtml is our own i18n string (trusted markup: links + <code>).
+    host.innerHTML = `
+      <div class="card !bg-slate-50 dark:!bg-slate-950">
+        <strong class="text-[14px]">${esc(t('guideTitle'))}</strong>
+        <ol class="mt-2 list-decimal space-y-1.5 pl-5 text-[13.5px] text-slate-600 dark:text-slate-300">${t('guideHtml')}</ol>
+      </div>`
+  }
+
   /** Mount the one-click install button + status line into `host` (a plain
    * element inside the page's install section). Tailwind-styled like the
-   * page's other primary buttons; a no-op when the site is NOT framed, so
-   * standalone visitors keep the session/CLI instructions only. When the
-   * installed-state bridge answers, the status line opens with the local
-   * standing (installed @version / update available / partial suite). */
+   * page's other primary buttons; standalone visitors get the onboarding
+   * guide instead of any install affordance. When the installed-state
+   * bridge answers, the status line opens with the local standing
+   * (installed @version / update available / partial suite). */
   function mountInstallButton(kind, name, host, { marketVersion } = {}) {
     if (!host) return
     if (!inDsh()) {
-      const hint = document.createElement('p')
-      hint.className = 'notice info !inline-block max-w-xl'
-      hint.textContent = t('installNeedsDsh')
-      host.prepend(hint)
+      const guide = document.createElement('div')
+      host.prepend(guide)
+      mountInstallGuide(guide)
       return
     }
     const wrap = document.createElement('div')
@@ -1366,5 +1386,5 @@ window.MB = (() => {
     location.href = '/account.html#confirm=' + encodeURIComponent(email)
   }
 
-  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, installedState: askInstalledState, installedNow, cardInstallState, markInstalled, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
+  return { loadConfig, session, api, t, lang, setLang, applyI18n, header, localizedDesc, displayTitle, esc, fmtDateTime, fmtCount, timeZoneId, setTimeZone, renderTimeZonePicker, inDsh, requestInstall, installedState: askInstalledState, installedNow, cardInstallState, markInstalled, mountInstallGuide, mountInstallButton, mountCardInstallButton, maskEmail, downloadZip, tarEntries, makeZip, zipEntries, makeTarGz, detectBundle, versionCompare, versionStatus, passwordOk, finishSignupRedirect, get supabase() { return supabase } }
 })()

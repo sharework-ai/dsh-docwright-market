@@ -24,7 +24,6 @@ function loadAppBrowser({ search = '', storage = {}, windowOverrides = {} } = {}
       _html: '',
       className: '',
       value: '',
-      textContent: '',
       title: '',
       hidden: true,
       disabled: false,
@@ -33,10 +32,19 @@ function loadAppBrowser({ search = '', storage = {}, windowOverrides = {} } = {}
       querySelector: () => fakeElement(),
       querySelectorAll: () => [],
       addEventListener() {},
-      prepend() {},
       appendChild(child) { el.children.push(child) },
+      // Browser semantics: textContent → escaped innerHTML (esc() relies on it).
+      prepend(child) { el.children.unshift(child) },
       remove() { removedHeaders += 1 },
     }
+    let text = ''
+    Object.defineProperty(el, 'textContent', {
+      get: () => text,
+      set: v => {
+        text = String(v)
+        el._html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      },
+    })
     Object.defineProperty(el, 'innerHTML', {
       get() { return el._html },
       set(v) { el._html = v },
@@ -389,6 +397,37 @@ describe('installed-state bridge (what this machine already has)', () => {
     const card = app.createElement()
     app.MB.mountCardInstallButton('pack', 'cosmic-plan', card)
     expect(card.children).toHaveLength(0)
+  })
+})
+
+describe('standalone onboarding guide (install DSH + plugin first)', () => {
+  it('renders the setup guide for standalone visitors', () => {
+    const app = loadAppBrowser({ windowOverrides: { parent: 'self' } })
+    const host = app.createElement()
+    app.MB.mountInstallGuide(host)
+    expect(host._html).toContain('DeepSeek Harness')
+    expect(host._html).toContain('dsh-docwright')
+    expect(host._html).toContain('<ol')
+    // the deepseek-harness repo link is part of step 1
+    expect(host._html).toContain('github.com/deepseek-ai/deepseek-harness')
+  })
+
+  it('shows no guide inside a DSH frame (the install lane is live)', () => {
+    const app = loadAppBrowser() // no parent override → framed in the shim
+    const host = app.createElement()
+    app.MB.mountInstallGuide(host)
+    expect(host._html).toBe('')
+    expect(host.children).toHaveLength(0)
+  })
+
+  it('the pack detail page offers the guide instead of an install button when standalone', () => {
+    const app = loadAppBrowser({ windowOverrides: { parent: 'self' } })
+    const host = app.createElement()
+    app.MB.mountInstallButton('pack', 'cosmic-plan', host)
+    // the guide lands in a prepended container; no install button is created
+    expect(host.children).toHaveLength(1)
+    expect(host.children[0]._html).toContain('DeepSeek Harness')
+    expect(host._html).not.toContain('primary') // the big install button never mounts
   })
 })
 

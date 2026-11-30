@@ -19,6 +19,7 @@
     </div>
   </section>
   <main>
+    <div id="install-guide" class="hidden max-w-3xl mb-5"></div>
     <div id="packs" class="grid"></div>
     <p id="empty" class="muted hidden" data-i18n="noPacks"></p>
     <p id="signin-hint" class="muted hidden" data-i18n="signInToPublish"></p>
@@ -120,6 +121,10 @@
     }
 
     MB.header('browse')
+    // Standalone visitors get the setup guide (DeepSeek Harness + docwright
+    // plugin, then come back to install from the cards); framed visitors see
+    // no guide — the corner install buttons are live for them.
+    MB.mountInstallGuide(document.getElementById('install-guide'))
     // Suites and packs list TOGETHER in one grid — suite members are hidden
     // from the pack listing server-side, so each entry appears exactly once.
     // The installed-state answer arrives with the catalog (one Promise.all):
