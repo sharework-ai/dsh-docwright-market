@@ -119,7 +119,6 @@
     @apply my-3 overflow-auto rounded-[10px] bg-slate-900 p-4 font-mono text-[12.5px] leading-relaxed text-slate-300;
   }
   pre.warn { @apply border border-danger/60; }
-  .cmd { @apply my-2 block overflow-auto rounded-lg bg-slate-900 px-4 py-2.5 font-mono text-[13px] text-slate-300; }
 
   button.primary, a.btn, button.btn {
     @apply inline-block cursor-pointer rounded-[9px] border-none bg-primary px-5 py-2 text-sm font-semibold text-white no-underline transition hover:bg-primary-hover
