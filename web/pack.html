@@ -28,8 +28,7 @@
         <tr>
           <td class="font-mono">${MB.esc(v.version)}</td>
           <td>${MB.esc(v.publishedAt)}</td>
-          <td><a href="${MB.esc(v.tarball)}" download>${MB.t('download')}</a> ·
-              <a href="#" data-zip-version="${MB.esc(v.version)}">${MB.t('downloadZip')}</a> ·
+          <td><a href="#" data-zip-version="${MB.esc(v.version)}">${MB.t('downloadZip')}</a> ·
               <span class="muted" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(v.downloads)}</span></td>
         </tr>`).join('')
       document.getElementById('main').innerHTML = `
@@ -41,7 +40,6 @@
         <div id="assets-gallery" class="hidden mb-4 flex flex-wrap gap-3"></div>
         <p class="max-w-xl text-slate-500 dark:text-slate-400">${desc}</p>
         ${suiteLinks ? `<div class="meta"><span class="muted text-sm">${MB.t('belongsTo')}:</span> ${suiteLinks}</div>` : ''}
-        ${pack.hasFunctionRules ? `<div class="notice bad max-w-xl">${MB.esc(MB.t('functionsWarn'))}</div>` : ''}
         ${health ? `
         <section class="block">
           <h2>${MB.t('healthSheet')}</h2>
@@ -50,18 +48,10 @@
         <section class="block">
           <h2>${MB.t('install')}</h2>
           <div id="install-bridge"></div>
-          <p class="max-w-xl text-[13.5px] text-slate-500 dark:text-slate-400" data-i18n-html="installDshHtml" data-i18n-args="name:${MB.esc(pack.name)}"></p>
-          <code class="cmd max-w-2xl">node install.mjs ${MB.esc(pack.name)} --index ${MB.esc(location.origin)}/api/index</code>
-          <details class="max-w-2xl">
-            <summary data-i18n="cliSummary"></summary>
-            <p class="text-[13px] text-slate-500 dark:text-slate-400" data-i18n-html="cliDetailsHtml" data-i18n-args="name:${MB.esc(pack.name)}"></p>
-          </details>
-          <p class="mt-4 flex gap-2">
-            <a class="btn" href="${MB.esc(pack.tarball)}" download>${MB.t('download')}</a>
-            <button class="primary" type="button" id="dl-zip">${MB.t('downloadZip')}</button>
-          </p>
+          <p class="mt-4"><button class="primary" type="button" id="dl-zip">${MB.t('downloadZip')}</button></p>
         </section>
         <section class="block">
+          <h2>${MB.t('packDetails')}</h2>
           <table class="kv max-w-2xl">
             <tr><td>${MB.t('version')}</td><td class="font-mono">${MB.esc(pack.version)}</td></tr>
             <tr><td>${MB.t('author')}</td><td>${MB.esc(pack.author)}</td></tr>

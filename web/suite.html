@@ -35,13 +35,6 @@
             <span class="chip" title="${MB.esc(MB.t('downloads'))}">↓ ${MB.fmtCount(m.downloads)}</span>
           </div>
         </div>`).join('')
-      document.querySelectorAll('[data-href]').forEach(card => {
-        card.addEventListener('click', e => {
-          if (e.target.closest('a, button, input')) return
-          location.href = card.dataset.href
-        })
-      })
-
       document.getElementById('main').innerHTML = `
         <p><a class="chip" href="/">← ${MB.t('browse')}</a></p>
         <h1>${MB.esc(MB.displayTitle(suite))}
@@ -64,6 +57,14 @@
           <div id="install-bridge"></div>
           <p class="mt-4"><button class="primary" type="button" id="dl-zip">${MB.t('downloadZip')}</button></p>
         </section>`
+      // Whole-card navigation: bind AFTER the cards are in the DOM —
+      // binding before the innerHTML assignment matches nothing.
+      document.querySelectorAll('[data-href]').forEach(card => {
+        card.addEventListener('click', e => {
+          if (e.target.closest('a, button, input')) return
+          location.href = card.dataset.href
+        })
+      })
       document.getElementById('dl-zip').addEventListener('click', e => MB.downloadZip('suite', suite.name, e.target))
       MB.header('browse')
       MB.mountInstallButton('suite', suite.name, document.getElementById('install-bridge'), { marketVersion: suite.version })
