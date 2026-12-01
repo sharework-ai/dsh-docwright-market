@@ -34,7 +34,7 @@ kubectl -n "$NS" create secret generic market-env \
 
 # shrwk-tls: wildcard certificate copy (IngressRoute TLS secrets are
 # namespace-local).
-kubectl -n dsh get secret shrwk-tls -o json \
+kubectl -n default get secret shrwk-tls -o json \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); d["metadata"]["namespace"]="market"; d["metadata"].pop("creationTimestamp",None); d["metadata"].pop("resourceVersion",None); d["metadata"].pop("uid",None); print(json.dumps(d))' \
   | kubectl apply -f -
 
