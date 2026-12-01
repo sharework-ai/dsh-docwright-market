@@ -164,7 +164,7 @@ window.MB = (() => {
       membersLabel: 'Member packs',
       loading: 'Loading…',
       heroTitleHtml: 'Generate consistent documents —<br>start by installing a <span class="hero-grad">pack</span>.',
-      heroSubHtml: 'The scenario-pack market for docwright: generator prompts, JSON schemas, checking rules and templates — machine-verified (<code class="font-mono text-primary dark:text-accent-strong">pack:check</code> green) + human-reviewed, installed straight into your <code class="font-mono text-primary dark:text-accent-strong">packsDir</code>.',
+      heroSubHtml: 'Most work documents are data-driven: install or create suites and packs, describe the data logic behind a document in natural language, and the plugin generates and checks documents by that logic — your documents stay consistent in format and accurate in facts!',
       footerHtml: 'No pack fits? Just say: <strong>“please create a dsh-docwright pack or suite for me — here is what I need…”</strong>',
       yes: 'yes',
       no: 'no',
@@ -184,10 +184,7 @@ window.MB = (() => {
       detailPartial: 'Some members are installed locally — installing installs every member.',
       detailSuiteUpdate: 'Installed members are behind the market — installing updates every member.',
       searchBtn: 'Search',
-      guideTitle: 'To install suites and packs on this machine, set up two things first:',
-      guideHtml: '<li>Install <a href="https://github.com/deepseek-ai/deepseek-harness" target="_blank" rel="noopener">DeepSeek Harness</a> — the DSH host, with its web UI.</li>'
-        + '<li>In DSH\'s plugin market, search for and install the <code class="font-mono">dsh-docwright</code> plugin — it powers this market.</li>'
-        + '<li>Open the Docwright market from DSH\'s sidebar to come back here: every card then shows an <b>Install</b> button in its top-right corner — one click installs into your packsDir, usable in the current session without a restart.</li>',
+      guideHintHtml: 'Install the dsh-docwright plugin (package <code class="font-mono">@sharework-ai/dsh-docwright</code>) via <a href="https://www.deepseek.com/harness/" target="_blank" rel="noopener">DeepSeek Harness</a>, then open this market through the plugin — every suite and pack installs with one click.',
       downloadZip: 'Download ZIP',
       bundleSuite: 'Suite',
       bundlePack: 'Pack',
@@ -414,7 +411,7 @@ window.MB = (() => {
       membersLabel: '成员 pack',
       loading: '加载中…',
       heroTitleHtml: '生成规范一致的文档，<br>从安装一个 <span class="hero-grad">pack</span> 开始。',
-      heroSubHtml: 'docwright 的场景 pack 市场：生成 prompt、JSON Schema、校验规则与模板；机器校验（<code class="font-mono text-primary dark:text-accent-strong">pack:check</code> 全绿）+ 人工审核，装进你的 <code class="font-mono text-primary dark:text-accent-strong">packsDir</code> 即用。',
+      heroSubHtml: '工作中的文档很多情况下是数据驱动的，安装或创建套件和包，用自然语言描述文档背后的数据逻辑，再由插件按这套逻辑生成文档、检查文档，使你的文档格式一致，信息准确！',
       footerHtml: '没有找到合适的 pack？您可以试着说：<strong>“请帮我创建一个 dsh-docwright 的 pack 或 suite，具体要求如下……”</strong>',
       yes: '是',
       no: '否',
@@ -434,10 +431,7 @@ window.MB = (() => {
       detailPartial: '本机已装部分成员——安装会一次装齐全部成员。',
       detailSuiteUpdate: '本机已装成员落后于市场——安装会把全部成员更新到市场版本。',
       searchBtn: '搜索',
-      guideTitle: '要把套件或包装进本机，请先完成两步准备：',
-      guideHtml: '<li>安装 <a href="https://github.com/deepseek-ai/deepseek-harness" target="_blank" rel="noopener">DeepSeek Harness</a>（DSH 宿主，自带 Web 界面）。</li>'
-        + '<li>在 DSH 的插件市场里搜索并安装 <code class="font-mono">dsh-docwright</code> 插件——本市场由它提供。</li>'
-        + '<li>从 DSH 侧边栏打开「Docwright 市场」回到本页：每张套件和包的卡片右上角都会出现<b>安装</b>按钮——点击即装进本机，装完当前会话立即可用，无需重启。</li>',
+      guideHintHtml: '请使用 <a href="https://www.deepseek.com/harness/" target="_blank" rel="noopener">DeepSeek Harness</a> 安装 dsh-docwright 插件（包名 <code class="font-mono">@sharework-ai/dsh-docwright</code>），通过插件访问本市场，即可一键安装市场中的套件或包。',
       downloadZip: '下载 ZIP',
       bundleSuite: '套件',
       bundlePack: 'Pack',
@@ -904,19 +898,16 @@ window.MB = (() => {
   /** Shared corner styling for the catalog card install buttons/chip. */
   const CORNER_CLASS = 'absolute right-3 top-3 cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-0.5 text-xs font-medium text-slate-500 transition hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-accent dark:hover:text-accent-strong'
 
-  /** Mount the standalone-visitor onboarding guide into `host`: how to set
-   * up DeepSeek Harness + the docwright plugin, then come back to install
-   * from the cards' corner buttons. A no-op when the site IS framed by DSH —
-   * embedded visitors already have the install lane and see no guide. */
+  /** Mount the standalone-visitor install hint into `host`: one line — set up
+   * DeepSeek Harness + the docwright plugin (full npm name in the copy), then
+   * come back and every card's corner button installs with one click. A no-op
+   * when the site IS framed by DSH — embedded visitors already have the
+   * install lane and see no hint. */
   function mountInstallGuide(host) {
     if (!host || inDsh()) return
     host.classList?.remove('hidden')
-    // guideHtml is our own i18n string (trusted markup: links + <code>).
-    host.innerHTML = `
-      <div class="card !bg-slate-50 dark:!bg-slate-950">
-        <strong class="text-[14px]">${esc(t('guideTitle'))}</strong>
-        <ol class="mt-2 list-decimal space-y-1.5 pl-5 text-[13.5px] text-slate-600 dark:text-slate-300">${t('guideHtml')}</ol>
-      </div>`
+    // guideHintHtml is our own i18n string (trusted markup: link + <code>).
+    host.innerHTML = `<p class="notice hint">${t('guideHintHtml')}</p>`
   }
 
   /** Mount the one-click install button + status line into `host` (a plain

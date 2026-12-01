@@ -14,6 +14,9 @@ colors:
   accent: "#2B7FFF"           # blue-500: hero glow gradient (blue→#51A2FF), never on buttons
   warning: "#FE9A37"          # amber-500: pending-human-review / executable-code badges only
   warning-ink: "#E1712B"      # amber-600: warning text on light surfaces
+  hint: "#FEF3C7"             # amber-100: hint surface (light yellow) — standalone-visitor guidance
+  hint-ink: "#92400E"         # amber-800: hint text on the light surface
+  hint-border: "#FCD34D"      # amber-300: hint border
   error: "#DC2626"
 typography:
   display:
@@ -83,7 +86,7 @@ components:
 **Strategy:** Committed — slate 承担 90% 界面，blue 独占一切"动作与确认"（按钮、链接、选中 chip、check 通过徽标），amber 是流程色（"机器已过、人未拍板"），红只做错误。
 **Light or dark:** 双模式，跟随 `prefers-color-scheme`；浅色为默认工作场景（办公室日光），暗色为终端用户偏好。暗色不是简单反转：面板用 slate-900 承载层级，动作色提亮到 blue-500 保证对比。
 **光晕渐变规则（用户点名保留）：** 光晕/渐变只允许出现在首页 hero 一处——浅色模式为 blue-50/100 级别的径向光洗，暗色模式为受控透明度的 blue-500 径向光晕；渐变文字只用于 hero 标题中的强调词（blue-600→blue-400）。卡片、按钮、徽标、代码块一律纯色实底，禁止渐变，禁止零偏移发光边。
-**Amber 稀缺原则：** amber 只出现在：待审核状态、functions.js 可执行代码警告、suite 待审成员。绝不作装饰。
+**Amber 稀缺原则：** amber 只出现在：待审核状态、functions.js 可执行代码警告、suite 待审成员、独立访客安装提示（`notice.hint` 淡黄一行提示）。绝不作装饰。
 
 ## Typography
 
@@ -132,3 +135,4 @@ components:
 | Date | Decision | Rationale |
 |------|----------|-----------|
 | 2026-11-24 | 初始设计系统定稿 | /design-consultation：终端原住民 × 单列沉浸式 × blue/slate/amber；外部声音 = Claude 子代理（Codex 未安装）；字体经 Fontshare/Google 在线核验（2026-11-24） |
+| 2026-12-01 | 新增 hint 色（amber-100/800/300）与 notice.hint 一行提示 | 独立访客安装提示改为单行淡黄提示框（全宽、带 DeepSeek Harness 链接与完整包名 @sharework-ai/dsh-docwright）；amber 家族语义扩展到"指引用户下一步" |
