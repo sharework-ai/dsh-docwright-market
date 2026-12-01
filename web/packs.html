@@ -31,10 +31,7 @@
       </div>
 
       <section class="block">
-        <div class="flex items-center justify-between">
-          <h2 data-i18n="mySuites"></h2>
-          <button class="secondary" data-nav="/suite-edit.html">+ <span data-i18n="suiteCreate"></span></button>
-        </div>
+        <h2 data-i18n="mySuites"></h2>
         <p class="muted" style="font-size:0.85rem" data-i18n="suitesIntro"></p>
         <p id="my-suites-empty" class="muted hidden" data-i18n="noSuitesYet"></p>
         <div id="my-suites"></div>
@@ -313,8 +310,6 @@
         })
       })
     }
-
-    document.querySelector('[data-nav="/suite-edit.html"]').addEventListener('click', () => { location.href = '/suite-edit.html' })
 
     async function maybeShowContent() {
       const s = await MB.session()
