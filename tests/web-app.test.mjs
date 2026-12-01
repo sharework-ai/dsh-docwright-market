@@ -400,16 +400,17 @@ describe('installed-state bridge (what this machine already has)', () => {
   })
 })
 
-describe('standalone onboarding guide (install DSH + plugin first)', () => {
-  it('renders the setup guide for standalone visitors', () => {
+describe('standalone onboarding hint (install DSH + plugin first)', () => {
+  it('renders the one-line install hint for standalone visitors', () => {
     const app = loadAppBrowser({ windowOverrides: { parent: 'self' } })
     const host = app.createElement()
     app.MB.mountInstallGuide(host)
     expect(host._html).toContain('DeepSeek Harness')
-    expect(host._html).toContain('dsh-docwright')
-    expect(host._html).toContain('<ol')
-    // the deepseek-harness repo link is part of step 1
-    expect(host._html).toContain('github.com/deepseek-ai/deepseek-harness')
+    expect(host._html).toContain('https://www.deepseek.com/harness/')
+    // the full scoped npm name is what the add-plugin dialog accepts
+    expect(host._html).toContain('@sharework-ai/dsh-docwright')
+    expect(host._html).toContain('notice hint')
+    expect(host._html).not.toContain('<ol')
   })
 
   it('shows no guide inside a DSH frame (the install lane is live)', () => {
